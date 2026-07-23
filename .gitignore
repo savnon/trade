@@ -1,0 +1,37 @@
+# Node
+node_modules/
+dist/
+apps/web/package-lock.json
+.vite/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+
+# Runtime and local data
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
+storage/snapshots/*
+!storage/snapshots/.gitkeep
+logs/
+
+# WorkBuddy project runtime state
+.workbuddy/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Build
+coverage/
+htmlcov/

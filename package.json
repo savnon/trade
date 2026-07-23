@@ -1,0 +1,21 @@
+{
+  "name": "trade-workbench",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "npm@10.9.4",
+  "engines": {
+    "node": "22.22.2"
+  },
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "python scripts/dev.py",
+    "dev:web": "npm --prefix apps/web run dev",
+    "build:web": "npm --prefix apps/web run build",
+    "lint:web": "npm --prefix apps/web run lint",
+    "lint:api": "python -m ruff check services/api/src services/api/tests scripts",
+    "test:api": "python -m pytest services/api/tests",
+    "check": "npm run lint:web && npm run build:web && npm run lint:api && npm run test:api"
+  }
+}

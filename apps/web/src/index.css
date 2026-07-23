@@ -1,0 +1,48 @@
+:root {
+  font-family: Inter, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  color: #172033;
+  background: #eef2f7;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --bg: #eef2f7;
+  --surface: #ffffff;
+  --surface-muted: #f7f9fc;
+  --border: #dfe5ee;
+  --text: #172033;
+  --muted: #6e788b;
+  --accent: #3157d5;
+  --accent-soft: #edf1ff;
+  --rise: #d92f3d;
+  --rise-soft: #fff0f1;
+  --fall: #14875d;
+  --fall-soft: #ebf8f2;
+  --shadow: 0 12px 32px rgba(30, 42, 68, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--bg);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  border: 0;
+}
+
+p,
+h1,
+h2,
+h3 {
+  margin: 0;
+}
