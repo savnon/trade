@@ -14,8 +14,11 @@
     "dev:web": "npm --prefix apps/web run dev",
     "build:web": "npm --prefix apps/web run build",
     "lint:web": "npm --prefix apps/web run lint",
-    "lint:api": "python -m ruff check services/api/src services/api/tests scripts",
-    "test:api": "python -m pytest services/api/tests",
+    "lint:api": "python scripts/api_tool.py ruff check services/api/src services/api/tests scripts",
+    "test:api": "python scripts/api_tool.py pytest services/api/tests",
     "check": "npm run lint:web && npm run build:web && npm run lint:api && npm run test:api"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.0"
   }
 }

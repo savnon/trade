@@ -29,6 +29,10 @@ from trade_workbench.repositories.analysis import (
     EvidenceRepository,
     NewsEventRepository,
 )
+from trade_workbench.services.ai_model_config import (
+    OpenAICompatibleClient,
+    get_enabled_ai_model_config,
+)
 
 _UTC = UTC
 
@@ -209,7 +213,7 @@ class AIModelClient(Protocol):
         ...
 
 
-class MockAIModelClient:
+class RuleBasedAIModelClient:
     """模拟 AI 模型 — 当真实模型不可用时使用。"""
 
     def analyze(self, prompt: str) -> str:
@@ -227,14 +231,20 @@ class MockAIModelClient:
 class AIResearchService:
     """AI 研究服务 — 固定结构输出，含降级。"""
 
-    MODEL_VERSION = "mock-v1.0"
+    MODEL_VERSION = "local-rule-v1.0"
     PROMPT_VERSION = "v1.0"
 
     def __init__(self, session: Session, client: AIModelClient | None = None) -> None:
         self.session = session
-        self.client = client or MockAIModelClient()
+        self.client = client or self._build_configured_client()
         self.repo = AIAnalysisRepository(session)
         self.evidence_repo = EvidenceRepository(session)
+
+    def _build_configured_client(self) -> AIModelClient:
+        config = get_enabled_ai_model_config(self.session)
+        if not config:
+            return RuleBasedAIModelClient()
+        return OpenAICompatibleClient.from_config(config)
 
     def analyze_candidate(
         self,
@@ -264,6 +274,7 @@ class AIResearchService:
 
         try:
             raw_output = self.client.analyze(prompt)
+            raw_output = self._strip_json_fence(raw_output)
             parsed = json.loads(raw_output)
             support_reasons = parsed.get("support_reasons", "")
             counter_risks = parsed.get("counter_risks", "")
@@ -278,7 +289,7 @@ class AIResearchService:
 
         analysis = AIAnalysis(
             candidate_id=candidate.id,
-            model_version=self.MODEL_VERSION if is_available else "fallback-rules",
+            model_version=self._model_version() if is_available else "fallback-rules",
             prompt_version=self.PROMPT_VERSION,
             evidence_ids_json=json.dumps(evidence_ids),
             support_reasons=support_reasons,
@@ -301,6 +312,19 @@ class AIResearchService:
             f"证据:\n{evidence_text}\n\n"
             f"请输出: 支持理由、反方风险、未知项、置信度"
         )
+
+    def _model_version(self) -> str:
+        if isinstance(self.client, OpenAICompatibleClient):
+            return f"{self.client.provider}:{self.client.model}"
+        return self.MODEL_VERSION
+
+    @staticmethod
+    def _strip_json_fence(value: str) -> str:
+        text = value.strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```(?:json)?\s*", "", text)
+            text = re.sub(r"\s*```$", "", text)
+        return text.strip()
 
     @staticmethod
     def _fallback_output(

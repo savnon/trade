@@ -5,15 +5,22 @@ from pydantic import BaseModel, ConfigDict
 
 from trade_workbench.domain.models import (
     CandidateStatus,
+    DownloadDataKind,
+    DownloadTaskStatus,
     Exchange,
     LimitEventType,
     MarketEmotion,
     NewsEventType,
+    PaperOrderSide,
+    PaperOrderStatus,
+    PaperOrderType,
     SectorTier,
     SecurityStatus,
     SourceLevel,
     StrategyType,
     TaskStatus,
+    TrainingMode,
+    TrainingStatus,
 )
 
 
@@ -100,6 +107,118 @@ class MarketReviewResponse(BaseModel):
     emotion: MarketEmotion
     emotion_indicators: dict
     sectors: list[SectorSnapshotRead]
+
+
+class MarketMoverRead(BaseModel):
+    security_code: str
+    security_name: str
+    sector: str | None
+    trade_date: date
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    prev_close: Decimal | None
+    change_pct: float
+    amplitude_pct: float
+    volume: Decimal
+    amount: Decimal
+
+
+class MarketBreadthRead(BaseModel):
+    trade_date: date
+    total: int
+    up_count: int
+    down_count: int
+    flat_count: int
+    above_5pct_count: int
+    below_minus_5pct_count: int
+    all_movers: list[MarketMoverRead]
+    top_gainers: list[MarketMoverRead]
+    top_losers: list[MarketMoverRead]
+    top_amount: list[MarketMoverRead]
+
+
+class OldDuckHeadCandidateRead(BaseModel):
+    security_code: str
+    security_name: str
+    sector: str | None
+    trade_date: date
+    close: Decimal
+    score: float
+    stage: str
+    head_date: date
+    head_price: Decimal
+    pullback_low: Decimal
+    impulse_return_pct: float
+    pullback_depth_pct: float
+    distance_to_head_pct: float
+    volume_ratio: float
+    ma5: Decimal
+    ma10: Decimal
+    ma20: Decimal
+    ma60: Decimal | None
+    reasons: list[str]
+
+
+class ComprehensiveStockRead(BaseModel):
+    security_code: str
+    security_name: str
+    trade_date: date
+    board: str
+    sector_code: str
+    close: Decimal
+    change_pct: float
+    volume: Decimal
+    amount: Decimal
+
+
+class ComprehensiveSectorRead(BaseModel):
+    sector_code: str
+    trade_date: date
+    stock_count: int
+    avg_change_pct: float
+    up_count: int
+    down_count: int
+    strength_score: float
+    stocks: list[ComprehensiveStockRead]
+
+
+class ComprehensiveTrainingContext(BaseModel):
+    trade_date: date
+    previous_trade_date: date | None
+    has_full_year_data: bool
+    coverage_days: int
+    security_count: int
+    review: MarketReviewResponse | None
+    limit_ladder: dict[str, list[LimitEventRead]]
+    sector_ladder: list[ComprehensiveSectorRead]
+    stock_pool: list[ComprehensiveStockRead]
+
+
+class ReviewDateRead(BaseModel):
+    trade_date: date
+    bar_count: int
+    has_snapshot: bool
+    sector_count: int
+    limit_event_count: int
+    candidate_count: int
+    news_count: int
+
+
+class ReviewHistoryItem(BaseModel):
+    trade_date: date
+    bar_count: int
+    limit_event_count: int
+    sector_count: int
+    candidate_count: int
+    news_count: int
+    emotion: MarketEmotion
+    limit_up_count: int
+    limit_down_count: int
+    broken_board_count: int
+    max_streak: int
+    top_sectors: list[SectorSnapshotRead]
 
 
 # ---- M3: 策略候选 ----
@@ -271,3 +390,362 @@ class StrategyStatsResponse(BaseModel):
     profit_loss_ratio: float
     max_drawdown: float
     tradable_rate: float
+
+
+# ---- M6: Training ----
+
+
+class BarRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    security_id: int
+    period: str
+    observed_at: datetime
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal
+    amount: Decimal
+    source: str
+
+
+class TrainingSessionCreate(BaseModel):
+    security_code: str
+    trade_date: date
+    initial_cash: Decimal = Decimal("100000")
+    mode: TrainingMode = TrainingMode.REPLAY
+    source_candidate_id: int | None = None
+
+
+class TrainingStepRequest(BaseModel):
+    step: int = 1
+    period: str = "daily"
+
+
+class PaperOrderCreate(BaseModel):
+    side: PaperOrderSide
+    quantity: int
+    order_type: PaperOrderType = PaperOrderType.MARKET
+    limit_price: Decimal | None = None
+    reason: str = ""
+    period: str = "daily"
+
+
+class TrainingJournalCreate(BaseModel):
+    entry_type: str = "review"
+    content: str
+    tags: list[str] = []
+
+
+class TrainingFinishRequest(BaseModel):
+    review_notes: str = ""
+    tags: list[str] = []
+    discipline_score: int | None = None
+
+
+class TrainingBatchCreate(BaseModel):
+    trade_date: date
+    strategy_type: StrategyType | None = None
+    initial_cash: Decimal = Decimal("100000")
+    mode: TrainingMode = TrainingMode.REPLAY
+
+
+class PaperOrderRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    session_id: int
+    side: PaperOrderSide
+    quantity: int
+    order_type: PaperOrderType
+    limit_price: Decimal | None
+    status: PaperOrderStatus
+    bar_index: int
+    submitted_at: datetime
+    reason: str
+    rejection_reason: str
+
+
+class PaperFillRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    session_id: int
+    order_id: int
+    side: PaperOrderSide
+    quantity: int
+    price: Decimal
+    fee: Decimal
+    pnl: Decimal
+    filled_at: datetime
+
+
+class TrainingJournalRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    session_id: int
+    bar_index: int
+    entry_type: str
+    content: str
+    tags_json: str
+    created_at: datetime
+
+
+class TrainingSessionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    source_candidate_id: int | None
+    security_code: str
+    security_name: str
+    trade_date: date
+    mode: TrainingMode
+    status: TrainingStatus
+    initial_cash: Decimal
+    cash: Decimal
+    position_qty: int
+    avg_cost: Decimal
+    realized_pnl: Decimal
+    current_bar_index: int
+    review_notes: str
+    tags_json: str
+    discipline_score: int | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
+# ---- M7: Data Download ----
+
+
+class DataDownloadTaskCreate(BaseModel):
+    name: str = "最近一年数据下载"
+    provider_name: str = "akshare"
+    data_kind: DownloadDataKind = DownloadDataKind.ALL
+    period: str = "daily"
+    start_date: date | None = None
+    end_date: date | None = None
+    recent_year: bool = True
+    codes: list[str] = []
+    incremental: bool = True
+    resume_enabled: bool = True
+    force_refresh: bool = False
+
+
+class DataDownloadTaskRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    provider_name: str
+    data_kind: DownloadDataKind
+    period: str
+    start_date: date
+    end_date: date
+    incremental: bool
+    resume_enabled: bool
+    force_refresh: bool
+    status: DownloadTaskStatus
+    total_items: int
+    completed_items: int
+    total_rows: int
+    upserted_rows: int
+    skipped_rows: int
+    failed_items: int
+    current_item: str | None
+    checkpoint_json: str
+    errors_json: str
+    options_json: str
+    created_at: datetime
+    started_at: datetime | None
+    updated_at: datetime
+    finished_at: datetime | None
+    progress: float
+    rows_per_second: float
+
+
+class DataDownloadTaskLogRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    task_id: int
+    level: str
+    item: str | None
+    message: str
+    total_rows: int
+    upserted_rows: int
+    skipped_rows: int
+    error: str | None
+    created_at: datetime
+
+
+class DataDownloadTaskDetail(DataDownloadTaskRead):
+    logs: list[DataDownloadTaskLogRead]
+    failed_codes: list[str]
+    done_codes: list[str]
+
+
+class DataCoverageRead(BaseModel):
+    security_code: str
+    security_name: str
+    period: str
+    first_bar: datetime | None
+    last_bar: datetime | None
+    rows: int
+
+
+class TrainingSessionDetail(TrainingSessionRead):
+    orders: list[PaperOrderRead]
+    fills: list[PaperFillRead]
+    journal_entries: list[TrainingJournalRead]
+
+
+class TrainingReplayResponse(BaseModel):
+    session: TrainingSessionRead
+    period: str
+    bars: list[BarRead]
+    current_bar: BarRead | None
+    visible_count: int
+    position_market_value: Decimal
+    floating_pnl: Decimal
+    equity: Decimal
+    progress: float
+
+
+class TrainingStatsResponse(BaseModel):
+    session_id: int
+    security_code: str
+    security_name: str
+    trade_date: date
+    mode: TrainingMode
+    status: TrainingStatus
+    total_return: float
+    realized_pnl: Decimal
+    max_drawdown: float
+    trade_count: int
+    win_rate: float
+    profit_loss_ratio: float
+    discipline_score: int | None
+
+
+class TrainingBatchCreateResponse(BaseModel):
+    created: list[TrainingSessionRead]
+    skipped: list[dict[str, str]]
+
+
+class EquityCurvePointRead(BaseModel):
+    bar_index: int
+    observed_at: datetime
+    close: Decimal
+    cash: Decimal
+    position_qty: int
+    market_value: Decimal
+    equity: Decimal
+    drawdown: float
+
+
+class TradeMetricRead(BaseModel):
+    sell_fill_id: int
+    opened_bar_index: int
+    closed_bar_index: int
+    holding_bars: int
+    quantity: int
+    entry_price: Decimal
+    exit_price: Decimal
+    pnl: Decimal
+    return_rate: float
+    r_multiple: float
+
+
+class TrainingAIReviewResponse(BaseModel):
+    session_id: int
+    summary: str
+    repeated_errors: list[str]
+    next_plan: list[str]
+    execution_score: int
+
+
+class TrainingMarketAttributionResponse(BaseModel):
+    session_id: int
+    market_emotion: MarketEmotion | None
+    limit_up_count: int | None
+    limit_down_count: int | None
+    broken_board_count: int | None
+    max_streak: int | None
+    sector_code: str | None
+    sector_tier: SectorTier | None
+    sector_strength_score: float | None
+    summary: str
+
+
+# ---- Settings ----
+
+
+class AIModelConfigRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    provider: str
+    base_url: str
+    model: str
+    api_key_masked: str | None
+    has_api_key: bool
+    temperature: float
+    max_tokens: int
+    timeout_seconds: int
+    enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class AIModelConfigUpdate(BaseModel):
+    provider: str = "openai-compatible"
+    base_url: str = ""
+    model: str = ""
+    api_key: str | None = None
+    clear_api_key: bool = False
+    temperature: float = 0.2
+    max_tokens: int = 2000
+    timeout_seconds: int = 60
+    enabled: bool = False
+
+
+class AIModelConfigTestRequest(BaseModel):
+    provider: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+    temperature: float | None = None
+    max_tokens: int | None = None
+    timeout_seconds: int | None = None
+
+
+class AIModelConfigTestResponse(BaseModel):
+    success: bool
+    provider: str
+    model: str
+    latency_ms: int
+    response_preview: str
+    error: str | None = None
+
+
+class AssistantChatMessage(BaseModel):
+    role: str
+    content: str
+
+
+class AssistantChatRequest(BaseModel):
+    message: str
+    page: str = ""
+    path: str = ""
+    history: list[AssistantChatMessage] = []
+
+
+class AssistantChatResponse(BaseModel):
+    answer: str
+    model: str
+    used_ai: bool
+    fallback_reason: str | None = None
+    data_sources: list[str] = []

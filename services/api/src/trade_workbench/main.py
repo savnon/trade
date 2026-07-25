@@ -8,11 +8,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from trade_workbench.api.analytics import router as analytics_router
+from trade_workbench.api.assistant import router as assistant_router
 from trade_workbench.api.candidates import router as candidates_router
+from trade_workbench.api.downloads import router as downloads_router
 from trade_workbench.api.market import router as market_router
 from trade_workbench.api.news import router as news_router
 from trade_workbench.api.review import router as review_router
+from trade_workbench.api.settings import router as settings_router
 from trade_workbench.api.tasks import router as tasks_router
+from trade_workbench.api.training import router as training_router
 from trade_workbench.db.session import get_session
 from trade_workbench.domain.schemas import DatabaseHealth
 
@@ -36,6 +40,10 @@ app.include_router(candidates_router)
 app.include_router(tasks_router)
 app.include_router(news_router)
 app.include_router(analytics_router)
+app.include_router(training_router)
+app.include_router(downloads_router)
+app.include_router(settings_router)
+app.include_router(assistant_router)
 SessionDependency = Annotated[Session, Depends(get_session)]
 
 

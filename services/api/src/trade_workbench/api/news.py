@@ -1,11 +1,19 @@
 """M4: 消息与 AI 研究 API 端点。"""
-from datetime import UTC, datetime, timedelta
+import json
+from datetime import UTC, datetime, time, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from trade_workbench.db.session import get_session
+from trade_workbench.domain.models import (
+    Candidate,
+    NewsEvent,
+    NewsEventType,
+    SectorSnapshot,
+    SourceLevel,
+)
 from trade_workbench.domain.schemas import (
     AIAnalysisRead,
     EvidenceRead,
@@ -34,7 +42,83 @@ def list_news_events(
     events = NewsEventRepository(session).list(
         code=code, event_type=event_type, limit=limit
     )
+    if not events and code is None and event_type is None:
+        events = _ensure_system_events(session, limit)
     return [NewsEventRead.model_validate(e) for e in events]
+
+
+def _ensure_system_events(session: Session, limit: int) -> list[NewsEvent]:
+    existing = NewsEventRepository(session).list(limit=limit)
+    if existing:
+        return existing
+
+    sector_rows = session.query(SectorSnapshot).order_by(
+        SectorSnapshot.trade_date.desc(),
+        SectorSnapshot.strength_score.desc(),
+    ).limit(12).all()
+    candidate_rows = session.query(Candidate).order_by(
+        Candidate.trade_date.desc(),
+        Candidate.rank.asc(),
+    ).limit(12).all()
+    now = datetime.now(UTC)
+    created: list[NewsEvent] = []
+
+    for index, sector in enumerate(sector_rows):
+        published_at = datetime.combine(sector.trade_date, time(16, 0), tzinfo=UTC)
+        title = (
+            f"{sector.trade_date} 板块复盘："
+            f"{sector.sector_code} 强度 {sector.strength_score:.1f}"
+        )
+        created.append(
+            NewsEvent(
+                title=title,
+                url=f"/review?date={sector.trade_date}",
+                published_at=published_at,
+                scraped_at=now,
+                source_name="Trade 系统复盘",
+                source_level=SourceLevel.AGGREGATOR,
+                event_type=NewsEventType.OTHER,
+                summary=(
+                    f"{sector.sector_code} 当日活跃标的 {sector.limit_up_count} 个，"
+                    f"最高连板 {sector.max_board}，梯队 {sector.tier.value}。"
+                ),
+                related_codes_json=json.dumps(
+                    [sector.centerpiece_code] if sector.centerpiece_code else [],
+                    ensure_ascii=False,
+                ),
+                is_duplicate=False,
+                entities_json=json.dumps({"kind": "sector_review", "index": index}),
+                created_at=now,
+            )
+        )
+
+    for index, candidate in enumerate(candidate_rows):
+        published_at = datetime.combine(candidate.trade_date, time(16, 15), tzinfo=UTC)
+        title = (
+            f"{candidate.trade_date} 候选入池："
+            f"{candidate.security_name} {candidate.security_code}"
+        )
+        created.append(
+            NewsEvent(
+                title=title,
+                url=f"/research/{candidate.id}",
+                published_at=published_at,
+                scraped_at=now,
+                source_name="Trade 候选池",
+                source_level=SourceLevel.AGGREGATOR,
+                event_type=NewsEventType.OTHER,
+                summary=candidate.inclusion_reason,
+                related_codes_json=json.dumps([candidate.security_code], ensure_ascii=False),
+                is_duplicate=False,
+                entities_json=json.dumps({"kind": "candidate", "index": index}),
+                created_at=now,
+            )
+        )
+
+    for event in created[:limit]:
+        session.add(event)
+    session.commit()
+    return NewsEventRepository(session).list(limit=limit)
 
 
 @router.get("/news/events/{event_id}", response_model=NewsEventRead)

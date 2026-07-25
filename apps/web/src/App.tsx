@@ -8,23 +8,42 @@ import { StockResearch } from './pages/StockResearch'
 import { Messages } from './pages/Messages'
 import { Review } from './pages/Review'
 import { Strategy } from './pages/Strategy'
-import { getHealth } from './api/client'
-import type { HealthResponse } from './api/types'
+import { Training } from './pages/Training'
+import { ComprehensiveTraining } from './pages/ComprehensiveTraining'
+import { DataDownload } from './pages/DataDownload'
+import { Settings } from './pages/Settings'
+import { chatWithAssistant, getHealth } from './api/client'
+import type { AssistantChatMessage, HealthResponse } from './api/types'
 
 type ServiceState = 'checking' | 'online' | 'offline'
 
 const NAV_ITEMS = [
   { path: '/', label: '市场', icon: '市', page: 'MARKET' },
-  { path: '/sectors', label: '板块', icon: '板', page: 'SECTORS' },
   { path: '/candidates', label: '候选池', icon: '选', page: 'CANDIDATES' },
   { path: '/messages', label: '消息', icon: '信', page: 'MESSAGES' },
   { path: '/review', label: '复盘', icon: '盘', page: 'REVIEW' },
-  { path: '/strategy', label: '策略', icon: '略', page: 'STRATEGY' },
+  { path: '/training', label: '训练', icon: '练', page: 'TRAINING' },
+  { path: '/training/comprehensive', label: '综合训练', icon: '综', page: 'COMPREHENSIVE_TRAINING' },
+  { path: '/downloads', label: '数据下载', icon: '数', page: 'DOWNLOADS' },
+  { path: '/strategy', label: '策略', icon: '策', page: 'STRATEGY' },
+  { path: '/settings', label: 'AI配置', icon: 'AI', page: 'SETTINGS' },
 ]
 
 function App() {
   const [serviceState, setServiceState] = useState<ServiceState>('checking')
   const [health, setHealth] = useState<HealthResponse | null>(null)
+  const [assistantCollapsed, setAssistantCollapsed] = useState(() => {
+    return window.localStorage.getItem('trade.assistantCollapsed') === 'true'
+  })
+  const [assistantMessages, setAssistantMessages] = useState<AssistantChatMessage[]>([
+    {
+      role: 'assistant',
+      content: '你可以直接问我市场、板块、涨停天梯、候选股、交易训练相关的问题。配置真实模型后，我会调用你的大模型回答。',
+    },
+  ])
+  const [assistantInput, setAssistantInput] = useState('')
+  const [assistantBusy, setAssistantBusy] = useState(false)
+  const [assistantError, setAssistantError] = useState('')
   const location = useLocation()
 
   useEffect(() => {
@@ -45,29 +64,97 @@ function App() {
     ? { label: '个股研究' }
     : NAV_ITEMS.find((item) => item.path === location.pathname)
 
+  function toggleAssistant() {
+    setAssistantCollapsed((current) => {
+      const next = !current
+      window.localStorage.setItem('trade.assistantCollapsed', String(next))
+      return next
+    })
+  }
+
+  async function sendAssistantMessage(text = assistantInput) {
+    const message = text.trim()
+    if (!message || assistantBusy) return
+    const nextMessages: AssistantChatMessage[] = [
+      ...assistantMessages,
+      { role: 'user', content: message },
+    ]
+    setAssistantMessages(nextMessages)
+    setAssistantInput('')
+    setAssistantBusy(true)
+    setAssistantError('')
+    try {
+      const response = await chatWithAssistant({
+        message,
+        page: currentNav?.label ?? '市场',
+        path: location.pathname,
+        history: assistantMessages,
+      })
+      setAssistantMessages([
+        ...nextMessages,
+        {
+          role: 'assistant',
+          content: [
+            response.answer,
+            response.data_sources.length ? `数据源：${response.data_sources.join(', ')}` : '',
+            response.fallback_reason ?? '',
+          ].filter(Boolean).join('\n\n'),
+        },
+      ])
+    } catch (error) {
+      setAssistantError(error instanceof Error ? error.message : String(error))
+      setAssistantMessages([
+        ...nextMessages,
+        { role: 'assistant', content: '这次对话请求失败了，请检查后端服务或 AI 配置。' },
+      ])
+    } finally {
+      setAssistantBusy(false)
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
         <div>
           <p className="eyebrow">TRADE WORKBENCH</p>
-          <h1>A股短线研究工作台</h1>
+          <h1>Trade</h1>
         </div>
-        <div className={`service-status ${serviceState}`}>
-          <span className="status-dot" aria-hidden="true" />
-          <div>
-            <strong>
-              {serviceState === 'online'
+        <div className="topbar-actions">
+          <div
+            className={`service-status compact ${serviceState}`}
+            title={
+              serviceState === 'online'
+                ? `研究服务已连接${health ? ` · API v${health.version}` : ''}`
+                : serviceState === 'offline'
+                  ? '研究服务未连接'
+                  : '正在检查研究服务'
+            }
+            aria-label={
+              serviceState === 'online'
                 ? '研究服务已连接'
                 : serviceState === 'offline'
                   ? '研究服务未连接'
-                  : '正在检查研究服务'}
-            </strong>
-            <small>{health ? `API v${health.version}` : '127.0.0.1:8000'}</small>
+                  : '正在检查研究服务'
+            }
+          >
+            <span className="status-dot" aria-hidden="true" />
           </div>
+          {assistantCollapsed && (
+            <button
+              className="assistant-top-button"
+              type="button"
+              onClick={toggleAssistant}
+              aria-label="展开研究助手"
+              title="展开研究助手"
+            >
+              <span>AI</span>
+              助手
+            </button>
+          )}
         </div>
       </header>
 
-      <div className="workspace">
+      <div className={`workspace ${assistantCollapsed ? 'assistant-collapsed' : ''}`}>
         <aside className="sidebar" aria-label="主导航">
           <nav>
             {NAV_ITEMS.map((item) => (
@@ -99,34 +186,81 @@ function App() {
             <Route path="/research/:candidateId" element={<StockResearch />} />
             <Route path="/messages" element={<Messages />} />
             <Route path="/review" element={<Review />} />
+            <Route path="/training" element={<Training />} />
+            <Route path="/training/comprehensive" element={<ComprehensiveTraining />} />
+            <Route path="/downloads" element={<DataDownload />} />
             <Route path="/strategy" element={<Strategy />} />
+            <Route path="/settings" element={<Settings />} />
           </Routes>
         </main>
 
-        <aside className="research-panel">
+        {!assistantCollapsed && (
+          <aside className="research-panel">
           <div className="section-title">
             <div>
               <span>研究助手</span>
               <strong>{currentNav?.label ?? '市场'}</strong>
             </div>
-            <span className="tag">AI</span>
+            <button
+              className="assistant-toggle"
+              type="button"
+              onClick={toggleAssistant}
+              aria-label="收起研究助手"
+              title="收起研究助手"
+            >
+              收起
+            </button>
           </div>
-          <div className="empty-state">
-            <div className="empty-mark">证</div>
-            <h3>证据链</h3>
-            <p>
-              选择候选后，这里会显示事实摘要、支持理由、反方风险、未知项和次日确认条件。
-            </p>
+          <div className="assistant-chat">
+            <div className="assistant-messages">
+              {assistantMessages.map((message, index) => (
+                <div key={`${message.role}-${index}`} className={`assistant-message ${message.role}`}>
+                  <span>{message.role === 'user' ? '你' : 'AI'}</span>
+                  <p>{message.content}</p>
+                </div>
+              ))}
+              {assistantBusy && (
+                <div className="assistant-message assistant">
+                  <span>AI</span>
+                  <p>正在分析...</p>
+                </div>
+              )}
+            </div>
+            {assistantError && <small className="assistant-error">{assistantError}</small>}
+            <form
+              className="assistant-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void sendAssistantMessage()
+              }}
+            >
+              <textarea
+                value={assistantInput}
+                onChange={(event) => setAssistantInput(event.target.value)}
+                placeholder="输入问题，例如：这个市场宽度说明什么？"
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault()
+                    void sendAssistantMessage()
+                  }
+                }}
+              />
+              <div>
+                <button type="button" onClick={() => setAssistantMessages([])}>
+                  清空
+                </button>
+                <button type="submit" disabled={assistantBusy || !assistantInput.trim()}>
+                  发送
+                </button>
+              </div>
+            </form>
           </div>
-          <div className="principle">
-            <span>产品原则</span>
-            <p>规则产生候选，AI解释候选，最终由用户决定是否执行。</p>
-          </div>
-        </aside>
+          </aside>
+        )}
       </div>
 
       <footer className="statusbar">
-        <span>阶段 M1-M3 后端完成 · M4-M6 开发中</span>
+        <span>阶段 M1-M7 持续开发中</span>
         <span>数据源：{serviceState === 'online' ? '已连接' : '未连接'}</span>
         <span>设计状态：执行中</span>
       </footer>

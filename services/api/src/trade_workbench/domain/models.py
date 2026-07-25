@@ -78,6 +78,50 @@ class TaskStatus(StrEnum):
     FAILED = "failed"
 
 
+class TrainingMode(StrEnum):
+    REPLAY = "replay"
+    BLIND = "blind"
+    LIVE_PAPER = "live_paper"
+
+
+class TrainingStatus(StrEnum):
+    ACTIVE = "active"
+    FINISHED = "finished"
+    ARCHIVED = "archived"
+
+
+class PaperOrderSide(StrEnum):
+    BUY = "buy"
+    SELL = "sell"
+
+
+class PaperOrderType(StrEnum):
+    MARKET = "market"
+    LIMIT = "limit"
+
+
+class PaperOrderStatus(StrEnum):
+    FILLED = "filled"
+    REJECTED = "rejected"
+
+
+class DownloadTaskStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    PAUSED = "paused"
+    SUCCESS = "success"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class DownloadDataKind(StrEnum):
+    SECURITIES = "securities"
+    CALENDAR = "calendar"
+    BARS = "bars"
+    SNAPSHOTS = "snapshots"
+    ALL = "all"
+
+
 class Security(Base):
     __tablename__ = "securities"
 
@@ -86,6 +130,7 @@ class Security(Base):
     name: Mapped[str] = mapped_column(String(64))
     exchange: Mapped[Exchange] = mapped_column(Enum(Exchange, native_enum=False))
     board: Mapped[str] = mapped_column(String(32), default="main")
+    sector: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     status: Mapped[SecurityStatus] = mapped_column(
         Enum(SecurityStatus, native_enum=False), default=SecurityStatus.ACTIVE
     )
@@ -174,7 +219,7 @@ class LimitEvent(Base):
     seal_duration_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
     seal_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
     is_tradable: Mapped[bool] = mapped_column(Boolean, default=True)
-    sector_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sector_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     source: Mapped[str] = mapped_column(String(64))
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -185,7 +230,7 @@ class Sector(Base):
     __tablename__ = "sectors"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(64))
     sector_type: Mapped[str] = mapped_column(String(32), default="concept")
     constituents_json: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -203,7 +248,7 @@ class SectorSnapshot(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    sector_code: Mapped[str] = mapped_column(String(32), index=True)
+    sector_code: Mapped[str] = mapped_column(String(64), index=True)
     trade_date: Mapped[date] = mapped_column(Date)
     limit_up_count: Mapped[int] = mapped_column(Integer, default=0)
     max_board: Mapped[int] = mapped_column(Integer, default=0)
@@ -444,6 +489,24 @@ class AIAnalysis(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AIModelConfig(Base):
+    """Persistent AI model connection settings."""
+
+    __tablename__ = "ai_model_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(64), default="openai-compatible")
+    base_url: Mapped[str] = mapped_column(String(512), default="")
+    model: Mapped[str] = mapped_column(String(128), default="")
+    api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    temperature: Mapped[float] = mapped_column(Float, default=0.2)
+    max_tokens: Mapped[int] = mapped_column(Integer, default=2000)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, default=60)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 # ========================================================================
 # M5: 回写与统计 — Outcome
 # ========================================================================
@@ -466,3 +529,157 @@ class Outcome(Base):
     close_return: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
     is_tradable: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+# ========================================================================
+# M6: 训练闭环 - 回放 / 模拟交易 / 复盘
+# ========================================================================
+
+
+class TrainingSession(Base):
+    """历史行情回放训练会话。"""
+
+    __tablename__ = "training_sessions"
+    __table_args__ = (
+        Index("ix_training_sessions_code_date", "security_code", "trade_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_candidate_id: Mapped[int | None] = mapped_column(
+        ForeignKey("candidates.id"), nullable=True, index=True
+    )
+    security_code: Mapped[str] = mapped_column(String(6), index=True)
+    security_name: Mapped[str] = mapped_column(String(64))
+    trade_date: Mapped[date] = mapped_column(Date)
+    mode: Mapped[TrainingMode] = mapped_column(
+        Enum(TrainingMode, native_enum=False), default=TrainingMode.REPLAY
+    )
+    status: Mapped[TrainingStatus] = mapped_column(
+        Enum(TrainingStatus, native_enum=False), default=TrainingStatus.ACTIVE
+    )
+    initial_cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    position_qty: Mapped[int] = mapped_column(Integer, default=0)
+    avg_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    realized_pnl: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    current_bar_index: Mapped[int] = mapped_column(Integer, default=0)
+    review_notes: Mapped[str] = mapped_column(Text, default="")
+    tags_json: Mapped[str] = mapped_column(Text, default="[]")
+    discipline_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    orders: Mapped[list[PaperOrder]] = relationship(back_populates="session")
+    fills: Mapped[list[PaperFill]] = relationship(back_populates="session")
+    journal_entries: Mapped[list[TrainingJournalEntry]] = relationship(back_populates="session")
+
+
+class DataDownloadTask(Base):
+    """数据下载任务，支持区间、增量、断点和状态监控。"""
+
+    __tablename__ = "data_download_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    provider_name: Mapped[str] = mapped_column(String(64), default="akshare")
+    data_kind: Mapped[DownloadDataKind] = mapped_column(
+        Enum(DownloadDataKind, native_enum=False), default=DownloadDataKind.ALL
+    )
+    period: Mapped[str] = mapped_column(String(16), default="daily")
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    incremental: Mapped[bool] = mapped_column(Boolean, default=True)
+    resume_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    force_refresh: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[DownloadTaskStatus] = mapped_column(
+        Enum(DownloadTaskStatus, native_enum=False), default=DownloadTaskStatus.PENDING
+    )
+    total_items: Mapped[int] = mapped_column(Integer, default=0)
+    completed_items: Mapped[int] = mapped_column(Integer, default=0)
+    total_rows: Mapped[int] = mapped_column(Integer, default=0)
+    upserted_rows: Mapped[int] = mapped_column(Integer, default=0)
+    skipped_rows: Mapped[int] = mapped_column(Integer, default=0)
+    failed_items: Mapped[int] = mapped_column(Integer, default=0)
+    current_item: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    checkpoint_json: Mapped[str] = mapped_column(Text, default="{}")
+    errors_json: Mapped[str] = mapped_column(Text, default="[]")
+    options_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DataDownloadTaskLog(Base):
+    __tablename__ = "data_download_task_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("data_download_tasks.id"), index=True)
+    level: Mapped[str] = mapped_column(String(16), default="info")
+    item: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    message: Mapped[str] = mapped_column(Text)
+    total_rows: Mapped[int] = mapped_column(Integer, default=0)
+    upserted_rows: Mapped[int] = mapped_column(Integer, default=0)
+    skipped_rows: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PaperOrder(Base):
+    """训练会话中的模拟订单。"""
+
+    __tablename__ = "paper_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("training_sessions.id"), index=True)
+    side: Mapped[PaperOrderSide] = mapped_column(Enum(PaperOrderSide, native_enum=False))
+    quantity: Mapped[int] = mapped_column(Integer)
+    order_type: Mapped[PaperOrderType] = mapped_column(
+        Enum(PaperOrderType, native_enum=False), default=PaperOrderType.MARKET
+    )
+    limit_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    status: Mapped[PaperOrderStatus] = mapped_column(
+        Enum(PaperOrderStatus, native_enum=False), default=PaperOrderStatus.FILLED
+    )
+    bar_index: Mapped[int] = mapped_column(Integer)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    rejection_reason: Mapped[str] = mapped_column(Text, default="")
+
+    session: Mapped[TrainingSession] = relationship(back_populates="orders")
+    fills: Mapped[list[PaperFill]] = relationship(back_populates="order")
+
+
+class PaperFill(Base):
+    """训练会话中的模拟成交。"""
+
+    __tablename__ = "paper_fills"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("training_sessions.id"), index=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("paper_orders.id"), index=True)
+    side: Mapped[PaperOrderSide] = mapped_column(Enum(PaperOrderSide, native_enum=False))
+    quantity: Mapped[int] = mapped_column(Integer)
+    price: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    fee: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    pnl: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    filled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    session: Mapped[TrainingSession] = relationship(back_populates="fills")
+    order: Mapped[PaperOrder] = relationship(back_populates="fills")
+
+
+class TrainingJournalEntry(Base):
+    """训练计划、情绪、错误与复盘记录。"""
+
+    __tablename__ = "training_journal_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("training_sessions.id"), index=True)
+    bar_index: Mapped[int] = mapped_column(Integer, default=0)
+    entry_type: Mapped[str] = mapped_column(String(24), default="review")
+    content: Mapped[str] = mapped_column(Text)
+    tags_json: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    session: Mapped[TrainingSession] = relationship(back_populates="journal_entries")

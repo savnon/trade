@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from trade_workbench.domain.models import (
@@ -154,6 +154,23 @@ class StrategyEngine:
         rules = config["rules"]
         risk_vetos = config["risk_vetos"]
         weights = config["weights"]
+
+        existing_ids = list(
+            self.session.scalars(
+                select(Candidate.id).where(
+                    Candidate.trade_date == trade_date,
+                    Candidate.strategy_type == strategy_type,
+                )
+            )
+        )
+        if existing_ids:
+            self.session.execute(
+                delete(TradePlan).where(TradePlan.candidate_id.in_(existing_ids))
+            )
+            self.session.execute(
+                delete(Candidate).where(Candidate.id.in_(existing_ids))
+            )
+            self.session.flush()
 
         # 创建 run 记录
         strategy_run = StrategyRun(

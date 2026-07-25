@@ -71,6 +71,11 @@ class TestSentimentCalculator:
         emotion, ind = calc.calculate(limit_up=60, limit_down=10, broken=10, max_streak=5)
         assert emotion == MarketEmotion.ADVANCE
 
+    def test_strong_breadth_is_advance(self) -> None:
+        calc = SentimentCalculator()
+        emotion, ind = calc.calculate(limit_up=40, limit_down=0, broken=0, max_streak=4)
+        assert emotion == MarketEmotion.ADVANCE
+
     def test_retreat(self) -> None:
         calc = SentimentCalculator()
         emotion, ind = calc.calculate(limit_up=25, limit_down=12, broken=15, max_streak=3)

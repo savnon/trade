@@ -8,13 +8,13 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tests.fake_provider import FakeProvider
 from trade_workbench.domain.models import Bar, Security, TradingCalendar
 from trade_workbench.ingest import IngestService
-from trade_workbench.providers.mock import MockProvider
 
 
 def test_ingest_securities(session: Session) -> None:
-    provider = MockProvider()
+    provider = FakeProvider()
     service = IngestService(session)
 
     report = service.ingest_securities(provider)
@@ -32,7 +32,7 @@ def test_ingest_securities(session: Session) -> None:
 
 
 def test_ingest_securities_idempotent(session: Session) -> None:
-    provider = MockProvider()
+    provider = FakeProvider()
     service = IngestService(session)
 
     report1 = service.ingest_securities(provider)
@@ -43,7 +43,7 @@ def test_ingest_securities_idempotent(session: Session) -> None:
 
 
 def test_ingest_trading_calendar(session: Session) -> None:
-    provider = MockProvider()
+    provider = FakeProvider()
     service = IngestService(session)
 
     report = service.ingest_trading_calendar(provider, date(2026, 7, 1), date(2026, 7, 31))
@@ -58,7 +58,7 @@ def test_ingest_trading_calendar(session: Session) -> None:
 
 
 def test_ingest_bars_after_securities(session: Session) -> None:
-    provider = MockProvider()
+    provider = FakeProvider()
     service = IngestService(session)
 
     # 先注册证券
@@ -77,7 +77,7 @@ def test_ingest_bars_after_securities(session: Session) -> None:
 
 
 def test_ingest_bars_unknown_code_graceful(session: Session) -> None:
-    provider = MockProvider()
+    provider = FakeProvider()
     service = IngestService(session)
 
     report = service.ingest_bars(provider, "999999", date(2026, 7, 1), date(2026, 7, 31))
@@ -87,7 +87,7 @@ def test_ingest_bars_unknown_code_graceful(session: Session) -> None:
 
 
 def test_seed_all_runs_end_to_end(session: Session) -> None:
-    provider = MockProvider()
+    provider = FakeProvider()
     service = IngestService(session)
 
     reports = service.seed_all(provider, date(2026, 7, 1), date(2026, 7, 10))

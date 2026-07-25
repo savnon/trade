@@ -100,6 +100,83 @@ export interface MarketReview {
   sectors: SectorSnapshot[]
 }
 
+export interface MarketMover {
+  security_code: string
+  security_name: string
+  sector: string | null
+  trade_date: string
+  open: number
+  high: number
+  low: number
+  close: number
+  prev_close: number | null
+  change_pct: number
+  amplitude_pct: number
+  volume: number
+  amount: number
+}
+
+export interface MarketBreadth {
+  trade_date: string
+  total: number
+  up_count: number
+  down_count: number
+  flat_count: number
+  above_5pct_count: number
+  below_minus_5pct_count: number
+  all_movers: MarketMover[]
+  top_gainers: MarketMover[]
+  top_losers: MarketMover[]
+  top_amount: MarketMover[]
+}
+
+export interface OldDuckHeadCandidate {
+  security_code: string
+  security_name: string
+  sector: string | null
+  trade_date: string
+  close: number
+  score: number
+  stage: string
+  head_date: string
+  head_price: number
+  pullback_low: number
+  impulse_return_pct: number
+  pullback_depth_pct: number
+  distance_to_head_pct: number
+  volume_ratio: number
+  ma5: number
+  ma10: number
+  ma20: number
+  ma60: number | null
+  reasons: string[]
+}
+
+export interface ReviewDate {
+  trade_date: string
+  bar_count: number
+  has_snapshot: boolean
+  sector_count: number
+  limit_event_count: number
+  candidate_count: number
+  news_count: number
+}
+
+export interface ReviewHistoryItem {
+  trade_date: string
+  bar_count: number
+  limit_event_count: number
+  sector_count: number
+  candidate_count: number
+  news_count: number
+  emotion: MarketEmotion
+  limit_up_count: number
+  limit_down_count: number
+  broken_board_count: number
+  max_streak: number
+  top_sectors: SectorSnapshot[]
+}
+
 export interface Candidate {
   id: number
   security_code: string
@@ -168,7 +245,7 @@ export interface NewsEvent {
   source_level: string
   event_type: string
   summary: string
-  related_codes: string[]
+  related_codes_json: string
   is_duplicate: boolean
 }
 
@@ -216,4 +293,349 @@ export interface StrategyStats {
   profit_loss_ratio: number
   max_drawdown: number
   tradable_rate: number
+}
+
+// ---- Training types ----
+
+export type TrainingMode = 'replay' | 'blind' | 'live_paper'
+export type TrainingStatus = 'active' | 'finished' | 'archived'
+export type PaperOrderSide = 'buy' | 'sell'
+export type PaperOrderType = 'market' | 'limit'
+export type PaperOrderStatus = 'filled' | 'rejected'
+
+export interface Bar {
+  id: number
+  security_id: number
+  period: string
+  observed_at: string
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+  amount: number
+  source: string
+}
+
+export interface TrainingSession {
+  id: number
+  source_candidate_id: number | null
+  security_code: string
+  security_name: string
+  trade_date: string
+  mode: TrainingMode
+  status: TrainingStatus
+  initial_cash: number
+  cash: number
+  position_qty: number
+  avg_cost: number
+  realized_pnl: number
+  current_bar_index: number
+  review_notes: string
+  tags_json: string
+  discipline_score: number | null
+  started_at: string
+  finished_at: string | null
+}
+
+export interface PaperOrder {
+  id: number
+  session_id: number
+  side: PaperOrderSide
+  quantity: number
+  order_type: PaperOrderType
+  limit_price: number | null
+  status: PaperOrderStatus
+  bar_index: number
+  submitted_at: string
+  reason: string
+  rejection_reason: string
+}
+
+export interface PaperFill {
+  id: number
+  session_id: number
+  order_id: number
+  side: PaperOrderSide
+  quantity: number
+  price: number
+  fee: number
+  pnl: number
+  filled_at: string
+}
+
+export interface TrainingJournalEntry {
+  id: number
+  session_id: number
+  bar_index: number
+  entry_type: string
+  content: string
+  tags_json: string
+  created_at: string
+}
+
+export interface TrainingSessionDetail extends TrainingSession {
+  orders: PaperOrder[]
+  fills: PaperFill[]
+  journal_entries: TrainingJournalEntry[]
+}
+
+export interface TrainingReplay {
+  session: TrainingSession
+  period: string
+  bars: Bar[]
+  current_bar: Bar | null
+  visible_count: number
+  position_market_value: number
+  floating_pnl: number
+  equity: number
+  progress: number
+}
+
+export interface TrainingStats {
+  session_id: number
+  security_code: string
+  security_name: string
+  trade_date: string
+  mode: TrainingMode
+  status: TrainingStatus
+  total_return: number
+  realized_pnl: number
+  max_drawdown: number
+  trade_count: number
+  win_rate: number
+  profit_loss_ratio: number
+  discipline_score: number | null
+}
+
+export interface EquityCurvePoint {
+  bar_index: number
+  observed_at: string
+  close: number
+  cash: number
+  position_qty: number
+  market_value: number
+  equity: number
+  drawdown: number
+}
+
+export interface TradeMetric {
+  sell_fill_id: number
+  opened_bar_index: number
+  closed_bar_index: number
+  holding_bars: number
+  quantity: number
+  entry_price: number
+  exit_price: number
+  pnl: number
+  return_rate: number
+  r_multiple: number
+}
+
+export interface TrainingAIReview {
+  session_id: number
+  summary: string
+  repeated_errors: string[]
+  next_plan: string[]
+  execution_score: number
+}
+
+export interface TrainingMarketAttribution {
+  session_id: number
+  market_emotion: MarketEmotion | null
+  limit_up_count: number | null
+  limit_down_count: number | null
+  broken_board_count: number | null
+  max_streak: number | null
+  sector_code: string | null
+  sector_tier: SectorTier | null
+  sector_strength_score: number | null
+  summary: string
+}
+
+export interface ComprehensiveStock {
+  security_code: string
+  security_name: string
+  trade_date: string
+  board: string
+  sector_code: string
+  close: number
+  change_pct: number
+  volume: number
+  amount: number
+}
+
+export interface ComprehensiveSector {
+  sector_code: string
+  trade_date: string
+  stock_count: number
+  avg_change_pct: number
+  up_count: number
+  down_count: number
+  strength_score: number
+  stocks: ComprehensiveStock[]
+}
+
+export interface ComprehensiveTrainingContext {
+  trade_date: string
+  previous_trade_date: string | null
+  has_full_year_data: boolean
+  coverage_days: number
+  security_count: number
+  review: MarketReview | null
+  limit_ladder: Record<string, LimitEvent[]>
+  sector_ladder: ComprehensiveSector[]
+  stock_pool: ComprehensiveStock[]
+}
+
+// ---- Data download types ----
+
+export type DownloadTaskStatus =
+  | 'pending'
+  | 'running'
+  | 'paused'
+  | 'success'
+  | 'failed'
+  | 'cancelled'
+
+export type DownloadDataKind = 'securities' | 'calendar' | 'bars' | 'snapshots' | 'all'
+
+export interface DataDownloadTaskCreate {
+  name?: string
+  provider_name?: string
+  data_kind?: DownloadDataKind
+  period?: string
+  start_date?: string | null
+  end_date?: string | null
+  recent_year?: boolean
+  codes?: string[]
+  incremental?: boolean
+  resume_enabled?: boolean
+  force_refresh?: boolean
+}
+
+export interface DataDownloadTask {
+  id: number
+  name: string
+  provider_name: string
+  data_kind: DownloadDataKind
+  period: string
+  start_date: string
+  end_date: string
+  incremental: boolean
+  resume_enabled: boolean
+  force_refresh: boolean
+  status: DownloadTaskStatus
+  total_items: number
+  completed_items: number
+  total_rows: number
+  upserted_rows: number
+  skipped_rows: number
+  failed_items: number
+  current_item: string | null
+  checkpoint_json: string
+  errors_json: string
+  options_json: string
+  created_at: string
+  started_at: string | null
+  updated_at: string
+  finished_at: string | null
+  progress: number
+  rows_per_second: number
+}
+
+export interface DataDownloadTaskLog {
+  id: number
+  task_id: number
+  level: string
+  item: string | null
+  message: string
+  total_rows: number
+  upserted_rows: number
+  skipped_rows: number
+  error: string | null
+  created_at: string
+}
+
+export interface DataDownloadTaskDetail extends DataDownloadTask {
+  logs: DataDownloadTaskLog[]
+  failed_codes: string[]
+  done_codes: string[]
+}
+
+export interface DataCoverage {
+  security_code: string
+  security_name: string
+  period: string
+  first_bar: string | null
+  last_bar: string | null
+  rows: number
+}
+
+// ---- Settings ----
+
+export interface AIModelConfig {
+  id: number
+  provider: string
+  base_url: string
+  model: string
+  api_key_masked: string | null
+  has_api_key: boolean
+  temperature: number
+  max_tokens: number
+  timeout_seconds: number
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface AIModelConfigUpdate {
+  provider: string
+  base_url: string
+  model: string
+  api_key?: string | null
+  clear_api_key?: boolean
+  temperature: number
+  max_tokens: number
+  timeout_seconds: number
+  enabled: boolean
+}
+
+export interface AIModelConfigTestRequest {
+  provider?: string
+  base_url?: string
+  model?: string
+  api_key?: string | null
+  temperature?: number
+  max_tokens?: number
+  timeout_seconds?: number
+}
+
+export interface AIModelConfigTestResponse {
+  success: boolean
+  provider: string
+  model: string
+  latency_ms: number
+  response_preview: string
+  error: string | null
+}
+
+export interface AssistantChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface AssistantChatRequest {
+  message: string
+  page?: string
+  path?: string
+  history?: AssistantChatMessage[]
+}
+
+export interface AssistantChatResponse {
+  answer: string
+  model: string
+  used_ai: boolean
+  fallback_reason: string | null
+  data_sources: string[]
 }

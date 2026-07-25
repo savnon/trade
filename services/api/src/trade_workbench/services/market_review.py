@@ -85,6 +85,7 @@ class LimitDetector:
                         board_count=self._get_board_count(security.code, trade_date),
                         open_count=0,
                         is_tradable=bar.volume > Decimal("0"),
+                        sector_code=security.sector,
                         source="limit_detector",
                         observed_at=datetime.now(_UTC),
                     )
@@ -213,6 +214,22 @@ class SentimentCalculator:
         # 主升：涨停中多(≥50), 空间板≥4, 炸板率低(<0.25)
         if limit_up >= 50 and max_streak >= 4 and indicators["broken_board_ratio"] < 0.25:
             return MarketEmotion.ADVANCE, indicators
+
+        if (
+            limit_up >= 35
+            and max_streak >= 3
+            and indicators["broken_board_ratio"] < 0.25
+            and indicators["advance_ratio"] >= 0.75
+        ):
+            return MarketEmotion.ADVANCE, indicators
+
+        if (
+            limit_up >= 25
+            and max_streak >= 3
+            and indicators["broken_board_ratio"] < 0.25
+            and indicators["advance_ratio"] >= 0.65
+        ):
+            return MarketEmotion.REPAIR, indicators
 
         # 高位震荡：涨停多(≥40), 空间板≥4, 炸板率高(>0.25)
         if limit_up >= 40 and max_streak >= 4 and indicators["broken_board_ratio"] > 0.25:

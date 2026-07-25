@@ -1,0 +1,22 @@
+[
+  {
+    "path": "/",
+    "ok": true
+  },
+  {
+    "path": "/sectors",
+    "ok": true
+  },
+  {
+    "path": "/candidates",
+    "ok": true
+  },
+  {
+    "path": "/messages",
+    "ok": true
+  },
+  {
+    "path": "/review",
+    "ok": true
+  }
+]

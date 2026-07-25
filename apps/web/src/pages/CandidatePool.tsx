@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getCandidates, getCandidateDetail, triggerStrategyRun } from '../api/client'
+import { getCandidates, getCandidateDetail, getReviewDates, runMarketReview, triggerStrategyRun } from '../api/client'
 import type { Candidate, CandidateDetail, StrategyType } from '../api/types'
 import { ErrorBox, LoadingSpinner } from '../components/EmotionBadge'
 import { getLocalDateString } from '../utils/date'
@@ -19,9 +19,8 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 export function CandidatePool() {
-  const today = getLocalDateString()
   const navigate = useNavigate()
-  const [date, setDate] = useState(today)
+  const [date, setDate] = useState('')
   const [strategy, setStrategy] = useState('')
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [loading, setLoading] = useState(false)
@@ -29,14 +28,37 @@ export function CandidatePool() {
   const [selected, setSelected] = useState<CandidateDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [running, setRunning] = useState(false)
+  const autoPreparedDates = useRef(new Set<string>())
+
+  useEffect(() => {
+    let active = true
+    getReviewDates(1)
+      .then((dates) => {
+        if (active) setDate(dates[0]?.trade_date ?? getLocalDateString())
+      })
+      .catch(() => {
+        if (active) setDate(getLocalDateString())
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   async function fetchCandidates() {
+    if (!date) return
     setLoading(true)
     setError('')
     try {
       const params = strategy ? { strategy_type: strategy } : undefined
       const data = await getCandidates(date, params)
-      setCandidates(data)
+      if (data.length === 0 && !strategy && !autoPreparedDates.current.has(date)) {
+        autoPreparedDates.current.add(date)
+        await prepareCandidates(date)
+        const prepared = await getCandidates(date, params)
+        setCandidates(prepared)
+      } else {
+        setCandidates(data)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -67,16 +89,21 @@ export function CandidatePool() {
   async function runAllStrategies() {
     setRunning(true)
     setError('')
-    const types: StrategyType[] = ['first_board', 'two_into_three', 'dragon_leader']
     try {
-      for (const t of types) {
-        await triggerStrategyRun({ strategy_type: t, trade_date: date })
-      }
+      await prepareCandidates(date)
       await fetchCandidates()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setRunning(false)
+    }
+  }
+
+  async function prepareCandidates(tradeDate: string) {
+    const types: StrategyType[] = ['first_board', 'two_into_three', 'dragon_leader']
+    await runMarketReview(tradeDate)
+    for (const t of types) {
+      await triggerStrategyRun({ strategy_type: t, trade_date: tradeDate })
     }
   }
 
@@ -471,6 +498,17 @@ export function CandidatePool() {
                   onClick={() => navigate(`/research/${selected.id}`)}
                 >
                   打开完整研究页
+                </button>
+                <button
+                  type="button"
+                  className="research-link secondary"
+                  onClick={() =>
+                    navigate(
+                      `/training?code=${selected.security_code}&date=${selected.trade_date}&candidate=${selected.id}&start=1`,
+                    )
+                  }
+                >
+                  训练该候选
                 </button>
               </div>
             )}

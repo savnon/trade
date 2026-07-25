@@ -19,6 +19,7 @@ __pycache__/
 *.db
 *.sqlite
 *.sqlite3
+storage/*.log
 storage/snapshots/*
 !storage/snapshots/.gitkeep
 logs/

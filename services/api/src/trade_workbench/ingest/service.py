@@ -72,6 +72,7 @@ class IngestService:
                 existing.name = info.name
                 existing.status = SecurityStatus(info.status)
                 existing.board = info.board
+                existing.sector = info.sector
                 existing.is_risk_warning = info.is_risk_warning
                 existing.source = result.source
                 existing.observed_at = result.observed_at or result.fetched_at or datetime.now(_UTC)
@@ -86,6 +87,7 @@ class IngestService:
                     name=info.name,
                     exchange=exchange,
                     board=info.board,
+                    sector=info.sector,
                     status=SecurityStatus(info.status),
                     listed_on=info.listed_on,
                     is_risk_warning=info.is_risk_warning,
@@ -132,7 +134,7 @@ class IngestService:
                         trade_date=trade_date,
                         exchange=exchange,
                         is_open=True,
-                        rule_version="mock-1.0",
+                        rule_version="provider-calendar-v1",
                         source=result.source,
                         observed_at=observed_at,
                     )
@@ -154,6 +156,7 @@ class IngestService:
         code: str,
         start: date,
         end: date,
+        period: str = "daily",
     ) -> IngestReport:
         report = IngestReport(task=f"bars/{code}")
         from trade_workbench.repositories.market import MarketRepository
@@ -164,7 +167,7 @@ class IngestService:
             report.finished_at = datetime.now(_UTC)
             return report
 
-        result = provider.fetch_bars(code, start, end)
+        result = provider.fetch_bars(code, start, end, period=period)
         report.provider_status = result.status
 
         for row in result.data:
@@ -172,7 +175,7 @@ class IngestService:
             existing = self.session.scalar(
                 select(Bar).where(
                     Bar.security_id == security.id,
-                    Bar.period == "daily",
+                    Bar.period == period,
                     Bar.observed_at == row.observed_at,
                 )
             )
@@ -190,7 +193,7 @@ class IngestService:
             self.session.add(
                 Bar(
                     security_id=security.id,
-                    period="daily",
+                    period=period,
                     observed_at=row.observed_at,
                     open=row.open,
                     high=row.high,
@@ -217,10 +220,11 @@ class IngestService:
         codes: list[str],
         start: date,
         end: date,
+        period: str = "daily",
     ) -> list[IngestReport]:
         reports: list[IngestReport] = []
         for code in codes:
-            reports.append(self.ingest_bars(provider, code, start, end))
+            reports.append(self.ingest_bars(provider, code, start, end, period=period))
         return reports
 
     # ---- 市场快照 ----
@@ -288,7 +292,7 @@ class IngestService:
 
         # 3. 只对已入库证券拉 K 线
         codes = [s.code for s in self.session.scalars(select(Security)).all()]
-        bar_reports = self.ingest_bars_batch(provider, codes, start, end)
+        bar_reports = self.ingest_bars_batch(provider, codes, start, end, period="daily")
         reports["bars"] = IngestReport(task="bars/batch")
         reports["bars"].total = sum(r.total for r in bar_reports)
         reports["bars"].upserted = sum(r.upserted for r in bar_reports)

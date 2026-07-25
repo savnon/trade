@@ -45,6 +45,7 @@ class SecurityInfo:
     exchange: str
     board: str
     status: str
+    sector: str | None = None
     listed_on: date | None = None
     is_risk_warning: bool = False
 

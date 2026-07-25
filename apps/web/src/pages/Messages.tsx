@@ -1,18 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getNewsEvents } from '../api/client'
 import type { NewsEvent } from '../api/types'
 import { ErrorBox, LoadingSpinner } from '../components/EmotionBadge'
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
-  POLICY: '政策',
-  ORDER: '订单',
-  EARNINGS: '业绩',
-  MA: '并购',
-  BUYBACK: '回购',
-  REDUCTION: '减持',
-  REGULATION: '监管',
-  CLARIFICATION: '澄清',
-  OTHER: '其他',
+  policy: '政策',
+  order: '订单',
+  earnings: '业绩',
+  ma: '并购',
+  buyback: '回购',
+  reduction: '减持',
+  regulation: '监管',
+  clarification: '澄清',
+  other: '其他',
 }
 
 export function Messages() {
@@ -35,8 +35,19 @@ export function Messages() {
     }
   }
 
-  if (events.length === 0 && !loading && !error) {
-    fetchEvents()
+  useEffect(() => {
+    void fetchEvents()
+    // fetchEvents is scoped to the current event type filter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter])
+
+  function relatedCodes(value: string): string[] {
+    try {
+      const parsed = JSON.parse(value)
+      return Array.isArray(parsed) ? parsed.map(String) : []
+    } catch {
+      return []
+    }
   }
 
   return (
@@ -173,8 +184,8 @@ export function Messages() {
                 }}
               >
                 <span>来源: {e.source_name}</span>
-                {e.related_codes.length > 0 && (
-                  <span>关联: {e.related_codes.join(', ')}</span>
+                {relatedCodes(e.related_codes_json).length > 0 && (
+                  <span>关联: {relatedCodes(e.related_codes_json).join(', ')}</span>
                 )}
               </div>
             </div>
