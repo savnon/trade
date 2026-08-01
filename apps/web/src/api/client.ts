@@ -8,12 +8,21 @@ import type {
   Candidate,
   CandidateDetail,
   ComprehensiveStock,
+  ComprehensiveTrainingAIReview,
   ComprehensiveTrainingContext,
+  ComprehensiveTrainingDetail,
+  ComprehensiveTrainingMode,
+  ComprehensiveTrainingSession,
+  ComprehensiveTrainingSessionCreate,
   DataCoverage,
   DataDownloadTask,
   DataDownloadTaskCreate,
   DataDownloadTaskDetail,
   DataDownloadTaskLog,
+  DatabaseSourceConfig,
+  DatabaseSourceConfigTestRequest,
+  DatabaseSourceConfigTestResponse,
+  DatabaseSourceConfigUpdate,
   Bar,
   EquityCurvePoint,
   HealthResponse,
@@ -25,8 +34,19 @@ import type {
   OldDuckHeadCandidate,
   PaperOrder,
   PaperOrderSide,
+  FactorDefinition,
+  QuantBacktestDetail,
+  QuantBacktestRun,
+  QuantBacktestRunRequest,
+  QuantStrategyAssistantCapabilities,
+  QuantStrategyAssistantRequest,
+  QuantStrategyAssistantResponse,
+  QuantStrategy,
+  QuantStrategyCreate,
+  QuantStrategyUpdate,
   ReviewDate,
   ReviewHistoryItem,
+  Security,
   StrategyRun,
   StrategyRunRequest,
   StrategyStats,
@@ -71,6 +91,11 @@ export function getMarketReview(date: string): Promise<MarketReview> {
 export function getMarketMovers(date: string, limit = 30): Promise<MarketBreadth> {
   const qs = new URLSearchParams({ limit: String(limit) })
   return fetchJson(`${BASE}/market/movers/${date}?${qs}`)
+}
+
+export function getSecurities(limit = 6000): Promise<Security[]> {
+  const qs = new URLSearchParams({ limit: String(limit) })
+  return fetchJson(`${BASE}/securities?${qs}`)
 }
 
 export function getOldDuckHeadCandidates(
@@ -225,6 +250,18 @@ export function getTrainingSession(id: number): Promise<TrainingSessionDetail> {
   return fetchJson(`${BASE}/training/sessions/${id}`)
 }
 
+export function deleteTrainingSession(id: number): Promise<{ deleted: boolean }> {
+  return fetchJson(`${BASE}/training/sessions/${id}`, {
+    method: 'DELETE',
+  })
+}
+
+export function deleteAllTrainingSessions(): Promise<{ deleted: number }> {
+  return fetchJson(`${BASE}/training/sessions`, {
+    method: 'DELETE',
+  })
+}
+
 export function getTrainingReplay(id: number, period = 'daily'): Promise<TrainingReplay> {
   const qs = new URLSearchParams({ period })
   return fetchJson(`${BASE}/training/sessions/${id}/replay?${qs}`)
@@ -310,6 +347,78 @@ export function searchComprehensiveStocks(
   if (q.trim()) qs.set('q', q.trim())
   return fetchJson(`${BASE}/training/comprehensive/stocks/${tradeDate}?${qs}`)
 }
+
+export function createComprehensiveTrainingSession(
+  body: ComprehensiveTrainingSessionCreate,
+): Promise<ComprehensiveTrainingDetail> {
+  return fetchJson(`${BASE}/training/comprehensive/sessions`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getComprehensiveTrainingSessions(): Promise<ComprehensiveTrainingSession[]> {
+  return fetchJson(`${BASE}/training/comprehensive/sessions`)
+}
+
+export function getComprehensiveTrainingSession(id: number): Promise<ComprehensiveTrainingDetail> {
+  return fetchJson(`${BASE}/training/comprehensive/sessions/${id}`)
+}
+
+export function stepComprehensiveTrainingSession(
+  id: number,
+  step: number,
+): Promise<ComprehensiveTrainingDetail> {
+  return fetchJson(`${BASE}/training/comprehensive/sessions/${id}/step`, {
+    method: 'POST',
+    body: JSON.stringify({ step }),
+  })
+}
+
+export function placeComprehensiveTrainingOrder(
+  id: number,
+  body: {
+    side: PaperOrderSide
+    security_code: string
+    quantity: number
+    reason: string
+    plan: string
+    risk: string
+  },
+): Promise<ComprehensiveTrainingDetail> {
+  return fetchJson(`${BASE}/training/comprehensive/sessions/${id}/orders`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function addComprehensiveTrainingJournal(
+  id: number,
+  body: { entry_type: string; content: string; tags: string[] },
+): Promise<ComprehensiveTrainingDetail> {
+  return fetchJson(`${BASE}/training/comprehensive/sessions/${id}/journal`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function finishComprehensiveTrainingSession(
+  id: number,
+  body: { review_notes: string; tags: string[]; discipline_score: number | null },
+): Promise<ComprehensiveTrainingDetail> {
+  return fetchJson(`${BASE}/training/comprehensive/sessions/${id}/finish`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getComprehensiveTrainingAIReview(
+  id: number,
+): Promise<ComprehensiveTrainingAIReview> {
+  return fetchJson(`${BASE}/training/comprehensive/sessions/${id}/ai-review`)
+}
+
+export type { ComprehensiveTrainingMode }
 
 export function getSecurityBars(
   code: string,
@@ -406,6 +515,28 @@ export function testAIModelConfig(
   })
 }
 
+export function getDatabaseSourceConfig(): Promise<DatabaseSourceConfig> {
+  return fetchJson(`${BASE}/settings/database-source`)
+}
+
+export function saveDatabaseSourceConfig(
+  body: DatabaseSourceConfigUpdate,
+): Promise<DatabaseSourceConfig> {
+  return fetchJson(`${BASE}/settings/database-source`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  })
+}
+
+export function testDatabaseSourceConfig(
+  body: DatabaseSourceConfigTestRequest,
+): Promise<DatabaseSourceConfigTestResponse> {
+  return fetchJson(`${BASE}/settings/database-source/test`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
 export function chatWithAssistant(
   body: AssistantChatRequest,
 ): Promise<AssistantChatResponse> {
@@ -413,4 +544,68 @@ export function chatWithAssistant(
     method: 'POST',
     body: JSON.stringify(body),
   })
+}
+
+// ---- Quant ----
+
+export function getQuantFactors(): Promise<FactorDefinition[]> {
+  return fetchJson(`${BASE}/quant/factors`)
+}
+
+export function getQuantStrategies(): Promise<QuantStrategy[]> {
+  return fetchJson(`${BASE}/quant/strategies`)
+}
+
+export function createQuantStrategy(body: QuantStrategyCreate): Promise<QuantStrategy> {
+  return fetchJson(`${BASE}/quant/strategies`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function updateQuantStrategy(
+  id: number,
+  body: QuantStrategyUpdate,
+): Promise<QuantStrategy> {
+  return fetchJson(`${BASE}/quant/strategies/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  })
+}
+
+export function deleteQuantStrategy(id: number): Promise<{ deleted: boolean }> {
+  return fetchJson(`${BASE}/quant/strategies/${id}`, {
+    method: 'DELETE',
+  })
+}
+
+export function getQuantStrategyAssistantCapabilities(): Promise<QuantStrategyAssistantCapabilities> {
+  return fetchJson(`${BASE}/quant/strategy-assistant/capabilities`)
+}
+
+export function compileQuantStrategy(
+  body: QuantStrategyAssistantRequest,
+): Promise<QuantStrategyAssistantResponse> {
+  return fetchJson(`${BASE}/quant/strategy-assistant/compile`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function runQuantBacktest(
+  body: QuantBacktestRunRequest,
+): Promise<QuantBacktestDetail> {
+  return fetchJson(`${BASE}/quant/backtests`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function getQuantBacktests(limit = 50): Promise<QuantBacktestRun[]> {
+  const qs = new URLSearchParams({ limit: String(limit) })
+  return fetchJson(`${BASE}/quant/backtests?${qs}`)
+}
+
+export function getQuantBacktest(id: number): Promise<QuantBacktestDetail> {
+  return fetchJson(`${BASE}/quant/backtests/${id}`)
 }

@@ -3,9 +3,11 @@ import { useSearchParams } from 'react-router-dom'
 import {
   addTrainingJournal,
   createTrainingSession,
-  createTrainingSessionsFromCandidates,
+  deleteAllTrainingSessions,
+  deleteTrainingSession,
   finishTrainingSession,
   getReviewDates,
+  getSecurities,
   getTrainingAIReview,
   getTrainingEquityCurve,
   getTrainingMarketAttribution,
@@ -23,6 +25,7 @@ import type {
   EquityCurvePoint,
   PaperFill,
   PaperOrderSide,
+  Security,
   TrainingAIReview,
   TrainingMarketAttribution,
   TrainingMode,
@@ -36,11 +39,14 @@ import { ErrorBox, LoadingSpinner } from '../components/EmotionBadge'
 
 const tags = ['打板', '低吸', '突破', '回踩', '止损', '纪律执行']
 
+const sessionPageSize = 10
+
 export function Training() {
   const [searchParams] = useSearchParams()
   const autoStarted = useRef(false)
   const userSelectedSession = useRef(false)
   const [sessions, setSessions] = useState<TrainingSession[]>([])
+  const [securities, setSecurities] = useState<Security[]>([])
   const [stats, setStats] = useState<TrainingStats[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
   const [detail, setDetail] = useState<TrainingSessionDetail | null>(null)
@@ -48,11 +54,11 @@ export function Training() {
   const [equityCurve, setEquityCurve] = useState<EquityCurvePoint[]>([])
   const [tradeMetrics, setTradeMetrics] = useState<TradeMetric[]>([])
   const [aiReview, setAiReview] = useState<TrainingAIReview | null>(null)
+  const [aiReviewLoading, setAiReviewLoading] = useState(false)
   const [marketAttribution, setMarketAttribution] = useState<TrainingMarketAttribution | null>(null)
   const [securityCode, setSecurityCode] = useState(searchParams.get('code') ?? '002022')
   const [tradeDate, setTradeDate] = useState(searchParams.get('date') ?? '')
   const [mode, setMode] = useState<TrainingMode>('replay')
-  const [batchStrategy, setBatchStrategy] = useState('')
   const [initialCash, setInitialCash] = useState(100000)
   const [quantity, setQuantity] = useState(1000)
   const [reason, setReason] = useState('')
@@ -62,6 +68,7 @@ export function Training() {
   const [disciplineScore, setDisciplineScore] = useState(80)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [sessionPage, setSessionPage] = useState(1)
 
   const sourceCandidateId = useMemo(() => {
     const value = Number(searchParams.get('candidate'))
@@ -72,12 +79,14 @@ export function Training() {
     async function init() {
       setError('')
       try {
-        const [reviewDates, sessionList, statList] = await Promise.all([
+        const [reviewDates, sessionList, statList, securityList] = await Promise.all([
           getReviewDates(1),
           getTrainingSessions(),
           getTrainingStats(),
+          getSecurities(),
         ])
         if (!tradeDate) setTradeDate(reviewDates[0]?.trade_date ?? '2026-07-24')
+        setSecurities(securityList)
         setSessions(sessionList)
         setStats(statList)
         if (!userSelectedSession.current && sessionList[0]) await loadSession(sessionList[0].id)
@@ -103,8 +112,8 @@ export function Training() {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       if (event.key === 'ArrowRight') void step(1)
       if (event.key === 'ArrowLeft') void step(-1)
-      if (event.key.toLowerCase() === 'b') void submitOrder('buy')
-      if (event.key.toLowerCase() === 's') void submitOrder('sell')
+      if (event.key.toLowerCase() === 'b') void submitQuickOrder('buy', 1)
+      if (event.key.toLowerCase() === 's') void submitQuickOrder('sell', 1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -114,6 +123,7 @@ export function Training() {
     const [sessionList, statList] = await Promise.all([getTrainingSessions(), getTrainingStats()])
     setSessions(sessionList)
     setStats(statList)
+    setSessionPage((current) => clampPage(current, sessionList.length))
   }
 
   async function loadSession(
@@ -127,13 +137,12 @@ export function Training() {
     if (showLoading) setLoading(true)
     setError('')
     try {
-      const [nextReplay, nextDetail, nextCurve, nextMetrics, nextAiReview, nextAttribution] =
+      const [nextReplay, nextDetail, nextCurve, nextMetrics, nextAttribution] =
         await Promise.all([
           getTrainingReplay(id, 'daily'),
           getTrainingSession(id),
           getTrainingEquityCurve(id),
           getTrainingTradeMetrics(id),
-          getTrainingAIReview(id),
           getTrainingMarketAttribution(id),
         ])
       setActiveId(id)
@@ -141,7 +150,7 @@ export function Training() {
       setDetail(nextDetail)
       setEquityCurve(nextCurve)
       setTradeMetrics(nextMetrics)
-      setAiReview(nextAiReview)
+      setAiReview(null)
       setMarketAttribution(nextAttribution)
       if (syncForm) {
         setReviewNotes(nextDetail.review_notes)
@@ -157,8 +166,67 @@ export function Training() {
     }
   }
 
+  async function deleteSession(sessionId: number) {
+    const target = sessions.find((item) => item.id === sessionId)
+    const ok = window.confirm(
+      `确认删除训练会话「${target ? sessionTitle(target) : sessionId}」？相关成交、日志和复盘记录会一起删除。`,
+    )
+    if (!ok) return
+    setError('')
+    try {
+      await deleteTrainingSession(sessionId)
+      const nextSessions = await getTrainingSessions()
+      const nextStats = await getTrainingStats()
+      setSessions(nextSessions)
+      setStats(nextStats)
+      setSessionPage((current) => clampPage(current, nextSessions.length))
+      if (activeId === sessionId) {
+        const next = nextSessions.find((item) => item.id !== sessionId) ?? nextSessions[0]
+        if (next) {
+          await loadSession(next.id)
+        } else {
+          setActiveId(null)
+          setDetail(null)
+          setReplay(null)
+          setEquityCurve([])
+          setTradeMetrics([])
+          setAiReview(null)
+          setMarketAttribution(null)
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async function deleteAllSessions() {
+    if (sessions.length === 0) return
+    const ok = window.confirm('确认删除全部训练会话？相关成交、日志和复盘记录会一起删除。')
+    if (!ok) return
+    setError('')
+    try {
+      await deleteAllTrainingSessions()
+      setSessions([])
+      setStats([])
+      setSessionPage(1)
+      setActiveId(null)
+      setDetail(null)
+      setReplay(null)
+      setEquityCurve([])
+      setTradeMetrics([])
+      setAiReview(null)
+      setMarketAttribution(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   async function startTraining() {
     if (!tradeDate) return
+    if (mode !== 'blind' && !securityCode.trim()) {
+      setError('普通回放和实时模拟需要填写股票代码；盲练模式可以留空自动抽样。')
+      return
+    }
     userSelectedSession.current = true
     setLoading(true)
     setError('')
@@ -171,29 +239,8 @@ export function Training() {
         source_candidate_id: sourceCandidateId,
       })
       await refreshIndex()
+      setSessionPage(1)
       await loadSession(created.id)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  async function startCandidateBatch() {
-    if (!tradeDate) return
-    userSelectedSession.current = true
-    setLoading(true)
-    setError('')
-    try {
-      const result = await createTrainingSessionsFromCandidates({
-        trade_date: tradeDate,
-        strategy_type: batchStrategy || undefined,
-        initial_cash: initialCash,
-        mode,
-      })
-      await refreshIndex()
-      if (result.created[0]) await loadSession(result.created[0].id)
-      if (!result.created[0] && result.skipped[0]) setError(result.skipped[0].reason)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -206,18 +253,17 @@ export function Training() {
     setError('')
     try {
       const nextReplay = await stepTrainingReplay(activeId, count, 'daily')
-      const [nextDetail, nextCurve, nextMetrics, nextAiReview, nextAttribution] = await Promise.all([
+      const [nextDetail, nextCurve, nextMetrics, nextAttribution] = await Promise.all([
         getTrainingSession(activeId),
         getTrainingEquityCurve(activeId),
         getTrainingTradeMetrics(activeId),
-        getTrainingAIReview(activeId),
         getTrainingMarketAttribution(activeId),
       ])
       setReplay(nextReplay)
       setDetail(nextDetail)
       setEquityCurve(nextCurve)
       setTradeMetrics(nextMetrics)
-      setAiReview(nextAiReview)
+      setAiReview(null)
       setMarketAttribution(nextAttribution)
       setReviewNotes(nextDetail.review_notes)
     } catch (err) {
@@ -225,11 +271,31 @@ export function Training() {
     }
   }
 
-  async function submitOrder(side: PaperOrderSide) {
-    if (!activeId) return
+  async function submitQuickOrder(side: PaperOrderSide, ratio: number) {
+    if (!activeId || !replay?.current_bar) return
+    const price = Number(replay.current_bar.close)
+    if (!Number.isFinite(price) || price <= 0) {
+      setError('当前K线价格不可用，无法快捷下单。')
+      return
+    }
+    const nextQuantity = side === 'buy'
+      ? lotQuantity((Number(replay.session.cash) * ratio) / (price * 1.0003))
+      : lotQuantity((replay.session.position_qty ?? 0) * ratio)
+    if (nextQuantity <= 0) {
+      setError(side === 'buy' ? '可用现金不足以买入一手。' : '当前没有可卖出的持仓。')
+      return
+    }
+    setQuantity(nextQuantity)
+    const quickReason = reason.trim()
+      || (side === 'buy' ? `${ratio >= 1 ? '全仓' : '半仓'}买入` : `${ratio >= 1 ? '全部' : '半仓'}卖出`)
     setError('')
     try {
-      await placeTrainingOrder(activeId, { side, quantity, reason, period: 'daily' })
+      await placeTrainingOrder(activeId, {
+        side,
+        quantity: nextQuantity,
+        reason: quickReason,
+        period: 'daily',
+      })
       await loadSession(activeId, { showLoading: false, syncForm: false })
       setReason('')
     } catch (err) {
@@ -258,6 +324,19 @@ export function Training() {
       await refreshIndex()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async function runAIReview() {
+    if (!activeId) return
+    setError('')
+    setAiReviewLoading(true)
+    try {
+      setAiReview(await getTrainingAIReview(activeId))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setAiReviewLoading(false)
     }
   }
 
@@ -302,10 +381,20 @@ export function Training() {
   const currentDate = current?.observed_at.slice(0, 10) ?? '-'
   const isTradeDay = detail ? currentDate === detail.trade_date : false
   const statusLine = detail
-    ? `${detail.security_code} ${detail.security_name} · 训练日 ${detail.trade_date} · 当前 ${currentDate}`
+    ? `${sessionTitle(detail)} · 训练日 ${detail.trade_date} · 当前 ${currentDate}`
     : '先创建或选择一条训练会话'
   const activeStat = stats.find((item) => item.session_id === activeId)
   const pnlClass = Number(replay?.floating_pnl ?? 0) >= 0 ? 'rise-text' : 'fall-text'
+  const realtimeEquity = Number(replay?.equity ?? 0)
+  const realtimeInitialCash = Number(replay?.session.initial_cash ?? detail?.initial_cash ?? initialCash)
+  const realtimeTotalReturn = replay ? realtimeEquity - realtimeInitialCash : 0
+  const realtimeReturnRate = realtimeInitialCash > 0 ? realtimeTotalReturn / realtimeInitialCash : 0
+  const realtimeReturnClass = realtimeTotalReturn >= 0 ? 'rise-text' : 'fall-text'
+  const totalSessionPages = Math.max(1, Math.ceil(sessions.length / sessionPageSize))
+  const visibleSessions = sessions.slice(
+    (sessionPage - 1) * sessionPageSize,
+    sessionPage * sessionPageSize,
+  )
 
   return (
     <div>
@@ -316,7 +405,17 @@ export function Training() {
           <p>像行情软件一样回放：第一屏最后一根K线是训练日，点击下一天后逐日揭示未来走势。</p>
         </div>
         <div className="training-start redesigned">
-          <input value={securityCode} onChange={(event) => setSecurityCode(event.target.value)} placeholder="代码" />
+          <select value={securityCode} onChange={(event) => setSecurityCode(event.target.value)}>
+            <option value="">盲练自动抽样</option>
+            {securityCode && !securities.some((security) => security.code === securityCode) && (
+              <option value={securityCode}>{securityCode}</option>
+            )}
+            {securities.map((security) => (
+              <option key={security.code} value={security.code}>
+                {security.code} {security.name}
+              </option>
+            ))}
+          </select>
           <input type="date" value={tradeDate} onChange={(event) => setTradeDate(event.target.value)} />
           <select value={mode} onChange={(event) => setMode(event.target.value as TrainingMode)}>
             <option value="replay">普通回放</option>
@@ -325,13 +424,6 @@ export function Training() {
           </select>
           <input type="number" value={initialCash} onChange={(event) => setInitialCash(Number(event.target.value))} />
           <button type="button" onClick={startTraining}>创建训练</button>
-          <select value={batchStrategy} onChange={(event) => setBatchStrategy(event.target.value)}>
-            <option value="">全部候选</option>
-            <option value="first_board">首板策略</option>
-            <option value="two_into_three">二进三</option>
-            <option value="dragon_leader">龙头观察</option>
-          </select>
-          <button type="button" onClick={startCandidateBatch}>候选批量</button>
         </div>
       </section>
 
@@ -340,36 +432,12 @@ export function Training() {
       {loading && replay && <div className="training-refreshing">正在切换训练...</div>}
 
       <div className="training-layout pro">
-        <aside className="training-side">
-          <div className="section-title">
-            <div>
-              <span>训练会话</span>
-              <strong>{sessions.length} 条</strong>
-            </div>
-            <span className="tag">样本</span>
-          </div>
-          <div className="training-session-list">
-            {sessions.map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                className={item.id === activeId ? 'active' : ''}
-                onClick={() => loadSession(item.id)}
-              >
-                <strong>{item.security_code} {item.security_name}</strong>
-                <span>{item.trade_date} · {item.mode} · {item.status}</span>
-              </button>
-            ))}
-            {sessions.length === 0 && <p className="muted-copy">暂无训练会话</p>}
-          </div>
-        </aside>
-
         <main className="training-main">
           <section className="training-board kline-workbench">
             <div className="kline-header">
               <div>
                 <p className="eyebrow">DAILY K-LINE</p>
-                <h3>{detail ? `${detail.security_code} ${detail.security_name}` : '未选择标的'}</h3>
+                <h3>{detail ? sessionTitle(detail) : '未选择标的'}</h3>
                 <span>{statusLine}</span>
               </div>
               <div className="kline-price">
@@ -381,34 +449,9 @@ export function Training() {
             </div>
 
             <CandlestickChart bars={replay?.bars ?? []} currentIndex={currentIndex} />
-
-            <div className="replay-strip">
-              <button type="button" onClick={() => step(-1)} disabled={!activeId}>上一天</button>
-              <button type="button" onClick={() => step(1)} disabled={!activeId}>下一天</button>
-              <button type="button" onClick={() => step(5)} disabled={!activeId}>向后 5 天</button>
-              <button type="button" onClick={() => step(20)} disabled={!activeId}>向后 20 天</button>
-              <span>进度 {replay ? Math.round(replay.progress * 100) : 0}% · B买入 / S卖出 / 方向键回放</span>
-            </div>
           </section>
 
           <section className="training-lower-grid">
-            <div className="training-board">
-              <div className="section-title">
-                <div>
-                  <span>逐日记录</span>
-                  <strong>当前K线决策</strong>
-                </div>
-              </div>
-              <div className="order-form">
-                <label>下单数量<input type="number" value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} /></label>
-                <label>交易理由<input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="例如：放量突破、回踩确认" /></label>
-                <div>
-                  <button type="button" onClick={() => submitOrder('buy')} disabled={!activeId}>买入</button>
-                  <button type="button" onClick={() => submitOrder('sell')} disabled={!activeId}>卖出</button>
-                </div>
-              </div>
-            </div>
-
             <div className="training-board">
               <div className="section-title">
                 <div>
@@ -428,6 +471,39 @@ export function Training() {
             </div>
           </section>
         </main>
+
+        <aside className="training-side training-action-side">
+          <div className="section-title">
+            <div>
+              <span>交易操作</span>
+              <strong>{detail?.status ?? 'idle'}</strong>
+            </div>
+            <span className="tag">回放</span>
+          </div>
+          <div className="training-return-summary">
+            <div>
+              <span>实时总收益</span>
+              <strong className={realtimeReturnClass}>{money(realtimeTotalReturn)}</strong>
+            </div>
+            <div>
+              <span>收益率</span>
+              <strong className={realtimeReturnClass}>{percent(realtimeReturnRate)}</strong>
+            </div>
+          </div>
+          <div className="replay-strip vertical">
+            <button type="button" onClick={() => step(-1)} disabled={!activeId}>上一天</button>
+            <button type="button" onClick={() => step(1)} disabled={!activeId}>下一天</button>
+            <span>进度 {replay ? Math.round(replay.progress * 100) : 0}%</span>
+          </div>
+          <div className="order-form action-order-form">
+            <label>下单数量<input type="number" value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} /></label>
+            <label>交易理由<input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="例如：放量突破、回踩确认" /></label>
+            <div className="quick-order-row">
+              <button type="button" onClick={() => void submitQuickOrder('buy', 1)} disabled={!activeId}>全部买入</button>
+              <button type="button" onClick={() => void submitQuickOrder('sell', 1)} disabled={!activeId}>全部卖出</button>
+            </div>
+          </div>
+        </aside>
 
         <aside className="training-side">
           <div className="section-title">
@@ -488,13 +564,22 @@ export function Training() {
           </SideCard>
 
           <SideCard title="AI复盘" value={aiReview ? `${aiReview.execution_score} 分` : '-'}>
+            <button
+              type="button"
+              onClick={() => void runAIReview()}
+              disabled={!activeId || detail?.status !== 'finished' || aiReviewLoading}
+            >
+              {aiReviewLoading ? '分析中...' : 'AI分析'}
+            </button>
             {aiReview ? (
               <div className="ai-review">
                 <p>{aiReview.summary}</p>
+                <strong>问题归因</strong>
+                <ul>{aiReview.repeated_errors.map((item) => <li key={item}>{item}</li>)}</ul>
                 <strong>下一轮计划</strong>
                 <ul>{aiReview.next_plan.map((item) => <li key={item}>{item}</li>)}</ul>
               </div>
-            ) : <p className="muted-copy">选择训练后生成</p>}
+            ) : <p className="muted-copy">训练结束后点击 AI分析 生成整段复盘</p>}
           </SideCard>
 
           <SideCard title="市场归因" value={marketAttribution?.market_emotion ?? '-'}>
@@ -504,6 +589,64 @@ export function Training() {
           </SideCard>
         </aside>
       </div>
+
+      <section className="training-board training-session-panel">
+        <div className="section-title">
+          <div>
+            <span>训练会话</span>
+            <strong>{sessions.length} 条</strong>
+          </div>
+          <button
+            className="training-delete-all"
+            type="button"
+            onClick={() => void deleteAllSessions()}
+            disabled={sessions.length === 0}
+          >
+            删除全部
+          </button>
+        </div>
+        <div className="training-session-list">
+          {visibleSessions.map((item) => (
+            <div
+              key={item.id}
+              className={item.id === activeId ? 'active' : ''}
+            >
+              <button type="button" onClick={() => loadSession(item.id)}>
+                <strong>{sessionTitle(item)}</strong>
+                <span>{item.trade_date} · {item.mode} · {item.status}</span>
+              </button>
+              <button
+                className="training-session-delete"
+                type="button"
+                onClick={() => void deleteSession(item.id)}
+                aria-label={`删除 ${sessionTitle(item)} 训练会话`}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          {sessions.length === 0 && <p className="muted-copy">暂无训练会话</p>}
+        </div>
+        {sessions.length > sessionPageSize && (
+          <div className="training-session-pagination">
+            <button
+              type="button"
+              onClick={() => setSessionPage((page) => Math.max(1, page - 1))}
+              disabled={sessionPage <= 1}
+            >
+              上一页
+            </button>
+            <span>{sessionPage}/{totalSessionPages}</span>
+            <button
+              type="button"
+              onClick={() => setSessionPage((page) => Math.min(totalSessionPages, page + 1))}
+              disabled={sessionPage >= totalSessionPages}
+            >
+              下一页
+            </button>
+          </div>
+        )}
+      </section>
     </div>
   )
 }
@@ -526,6 +669,7 @@ function CandlestickChart({ bars, currentIndex }: { bars: Bar[]; currentIndex: n
   const candleWidth = Math.max(4, Math.min(10, gap * 0.58))
   const ma5 = movingAverage(visible, 5)
   const ma10 = movingAverage(visible, 10)
+  const ma20 = movingAverage(visible, 20)
   const y = (price: number) => 12 + ((maxPrice - price) / range) * (priceHeight - 20)
   const x = (index: number) => index * gap + gap / 2
   const currentVisibleIndex = visible.length - 1
@@ -538,6 +682,7 @@ function CandlestickChart({ bars, currentIndex }: { bars: Bar[]; currentIndex: n
         ))}
         <Polyline points={ma5.map((value, index) => [x(index), y(value)])} className="ma ma5" />
         <Polyline points={ma10.map((value, index) => [x(index), y(value)])} className="ma ma10" />
+        <Polyline points={ma20.map((value, index) => [x(index), y(value)])} className="ma ma20" />
         {visible.map((bar, index) => {
           const open = Number(bar.open)
           const high = Number(bar.high)
@@ -561,6 +706,7 @@ function CandlestickChart({ bars, currentIndex }: { bars: Bar[]; currentIndex: n
         })}
         <text x="8" y="16" className="price-label">MA5</text>
         <text x="48" y="16" className="price-label ma10-label">MA10</text>
+        <text x="92" y="16" className="price-label ma20-label">MA20</text>
         <text x={width - 88} y="16" className="price-label">{money(maxPrice)}</text>
         <text x={width - 88} y={priceHeight - 4} className="price-label">{money(minPrice)}</text>
       </svg>
@@ -641,6 +787,19 @@ function money(value: number | string | null | undefined) {
   return Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+function sessionTitle(session: Pick<TrainingSession, 'mode' | 'security_code' | 'security_name'>) {
+  return session.mode === 'blind' ? '盲练标的' : `${session.security_code} ${session.security_name}`
+}
+
+function clampPage(page: number, totalItems: number) {
+  return Math.max(1, Math.min(page, Math.max(1, Math.ceil(totalItems / sessionPageSize))))
+}
+
 function percent(value: number) {
   return `${(value * 100).toFixed(2)}%`
+}
+
+function lotQuantity(value: number) {
+  if (!Number.isFinite(value) || value <= 0) return 0
+  return Math.floor(value / 100) * 100
 }

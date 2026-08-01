@@ -122,6 +122,13 @@ class DownloadDataKind(StrEnum):
     ALL = "all"
 
 
+class QuantBacktestStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCESS = "success"
+    FAILED = "failed"
+
+
 class Security(Base):
     __tablename__ = "securities"
 
@@ -284,6 +291,137 @@ class StrategyDefinition(Base):
     weight_json: Mapped[str] = mapped_column(Text, default="{}")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class FactorDefinition(Base):
+    """Versioned quant factor definition."""
+
+    __tablename__ = "factor_definitions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    category: Mapped[str] = mapped_column(String(32), default="alpha")
+    description: Mapped[str] = mapped_column(Text, default="")
+    direction: Mapped[int] = mapped_column(Integer, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    version: Mapped[str] = mapped_column(String(32), default="1.0.0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class FactorValue(Base):
+    """Daily factor value for one security."""
+
+    __tablename__ = "factor_values"
+    __table_args__ = (
+        Index("ix_factor_values_code_date", "factor_code", "trade_date"),
+        Index(
+            "ix_factor_values_factor_security_date",
+            "factor_code",
+            "security_code",
+            "trade_date",
+            unique=True,
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    factor_code: Mapped[str] = mapped_column(String(64), index=True)
+    security_code: Mapped[str] = mapped_column(String(6), index=True)
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    percentile: Mapped[float | None] = mapped_column(Float, nullable=True)
+    version: Mapped[str] = mapped_column(String(32), default="1.0.0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class QuantStrategy(Base):
+    """User configurable quant strategy."""
+
+    __tablename__ = "quant_strategies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(Text, default="")
+    universe: Mapped[str] = mapped_column(String(32), default="all_a")
+    config_json: Mapped[str] = mapped_column(Text, default="{}")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class QuantBacktestRun(Base):
+    """Persisted backtest run and metrics."""
+
+    __tablename__ = "quant_backtest_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    strategy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("quant_strategies.id"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(128))
+    start_date: Mapped[date] = mapped_column(Date, index=True)
+    end_date: Mapped[date] = mapped_column(Date, index=True)
+    initial_cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    config_json: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[QuantBacktestStatus] = mapped_column(
+        Enum(QuantBacktestStatus, native_enum=False), default=QuantBacktestStatus.PENDING
+    )
+    total_return: Mapped[float] = mapped_column(Float, default=0.0)
+    annual_return: Mapped[float] = mapped_column(Float, default=0.0)
+    max_drawdown: Mapped[float] = mapped_column(Float, default=0.0)
+    sharpe: Mapped[float] = mapped_column(Float, default=0.0)
+    win_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    turnover: Mapped[float] = mapped_column(Float, default=0.0)
+    trade_count: Mapped[int] = mapped_column(Integer, default=0)
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    trades: Mapped[list[QuantBacktestTrade]] = relationship(back_populates="run")
+    equity_points: Mapped[list[QuantBacktestEquityPoint]] = relationship(back_populates="run")
+
+
+class QuantBacktestTrade(Base):
+    __tablename__ = "quant_backtest_trades"
+    __table_args__ = (
+        Index("ix_quant_backtest_trades_run_date", "run_id", "trade_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("quant_backtest_runs.id"), index=True)
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    security_code: Mapped[str] = mapped_column(String(6), index=True)
+    security_name: Mapped[str] = mapped_column(String(64))
+    side: Mapped[PaperOrderSide] = mapped_column(Enum(PaperOrderSide, native_enum=False))
+    quantity: Mapped[int] = mapped_column(Integer)
+    price: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    fee: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    tax: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    pnl: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    holding_days: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    run: Mapped[QuantBacktestRun] = relationship(back_populates="trades")
+
+
+class QuantBacktestEquityPoint(Base):
+    __tablename__ = "quant_backtest_equity_points"
+    __table_args__ = (
+        Index("ix_quant_backtest_equity_points_run_date", "run_id", "trade_date", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("quant_backtest_runs.id"), index=True)
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    market_value: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    equity: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    drawdown: Mapped[float] = mapped_column(Float, default=0.0)
+    position_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    run: Mapped[QuantBacktestRun] = relationship(back_populates="equity_points")
 
 
 class Candidate(Base):
@@ -507,6 +645,25 @@ class AIModelConfig(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class DatabaseSourceConfig(Base):
+    """Persistent external database source settings."""
+
+    __tablename__ = "database_source_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    engine: Mapped[str] = mapped_column(String(32), default="mysql8")
+    host: Mapped[str] = mapped_column(String(128), default="127.0.0.1")
+    port: Mapped[int] = mapped_column(Integer, default=3306)
+    database: Mapped[str] = mapped_column(String(128), default="trade")
+    username: Mapped[str] = mapped_column(String(128), default="root")
+    password: Mapped[str | None] = mapped_column(Text, nullable=True)
+    charset: Mapped[str] = mapped_column(String(32), default="utf8mb4")
+    connect_timeout_seconds: Mapped[int] = mapped_column(Integer, default=5)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 # ========================================================================
 # M5: 回写与统计 — Outcome
 # ========================================================================
@@ -560,7 +717,7 @@ class TrainingSession(Base):
     initial_cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
     cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
     position_qty: Mapped[int] = mapped_column(Integer, default=0)
-    avg_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    avg_cost: Mapped[Decimal] = mapped_column(Numeric(18, 8), default=Decimal("0"))
     realized_pnl: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
     current_bar_index: Mapped[int] = mapped_column(Integer, default=0)
     review_notes: Mapped[str] = mapped_column(Text, default="")
@@ -572,6 +729,77 @@ class TrainingSession(Base):
     orders: Mapped[list[PaperOrder]] = relationship(back_populates="session")
     fills: Mapped[list[PaperFill]] = relationship(back_populates="session")
     journal_entries: Mapped[list[TrainingJournalEntry]] = relationship(back_populates="session")
+
+
+class ComprehensiveTrainingSession(Base):
+    """Market-wide short-term replay session."""
+
+    __tablename__ = "comprehensive_training_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    start_date: Mapped[date] = mapped_column(Date, index=True)
+    current_date: Mapped[date] = mapped_column(Date, index=True)
+    mode: Mapped[str] = mapped_column(String(32), default="dragon")
+    status: Mapped[TrainingStatus] = mapped_column(
+        Enum(TrainingStatus, native_enum=False), default=TrainingStatus.ACTIVE
+    )
+    initial_cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    realized_pnl: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    review_notes: Mapped[str] = mapped_column(Text, default="")
+    tags_json: Mapped[str] = mapped_column(Text, default="[]")
+    discipline_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    orders: Mapped[list[ComprehensiveTrainingOrder]] = relationship(back_populates="session")
+    journal_entries: Mapped[list[ComprehensiveTrainingJournalEntry]] = relationship(
+        back_populates="session"
+    )
+
+
+class ComprehensiveTrainingOrder(Base):
+    __tablename__ = "comprehensive_training_orders"
+    __table_args__ = (
+        Index("ix_comprehensive_orders_session_date", "session_id", "trade_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("comprehensive_training_sessions.id"), index=True
+    )
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    security_code: Mapped[str] = mapped_column(String(6), index=True)
+    security_name: Mapped[str] = mapped_column(String(64))
+    side: Mapped[PaperOrderSide] = mapped_column(Enum(PaperOrderSide, native_enum=False))
+    quantity: Mapped[int] = mapped_column(Integer)
+    price: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    fee: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    pnl: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    plan: Mapped[str] = mapped_column(Text, default="")
+    risk: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    session: Mapped[ComprehensiveTrainingSession] = relationship(back_populates="orders")
+
+
+class ComprehensiveTrainingJournalEntry(Base):
+    __tablename__ = "comprehensive_training_journal_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("comprehensive_training_sessions.id"), index=True
+    )
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    entry_type: Mapped[str] = mapped_column(String(24), default="review")
+    content: Mapped[str] = mapped_column(Text)
+    tags_json: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    session: Mapped[ComprehensiveTrainingSession] = relationship(back_populates="journal_entries")
 
 
 class DataDownloadTask(Base):

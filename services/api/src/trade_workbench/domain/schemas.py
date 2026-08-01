@@ -14,6 +14,7 @@ from trade_workbench.domain.models import (
     PaperOrderSide,
     PaperOrderStatus,
     PaperOrderType,
+    QuantBacktestStatus,
     SectorTier,
     SecurityStatus,
     SourceLevel,
@@ -680,6 +681,381 @@ class TrainingMarketAttributionResponse(BaseModel):
     summary: str
 
 
+class ComprehensiveTrainingSessionCreate(BaseModel):
+    start_date: date
+    initial_cash: Decimal = Decimal("100000")
+    mode: str = "dragon"
+    name: str = ""
+
+
+class ComprehensiveTrainingStepRequest(BaseModel):
+    step: int = 1
+
+
+class ComprehensiveTrainingOrderCreate(BaseModel):
+    side: PaperOrderSide
+    security_code: str
+    quantity: int
+    reason: str = ""
+    plan: str = ""
+    risk: str = ""
+
+
+class ComprehensiveTrainingJournalCreate(BaseModel):
+    entry_type: str = "review"
+    content: str
+    tags: list[str] = []
+
+
+class ComprehensiveTrainingFinishRequest(BaseModel):
+    review_notes: str = ""
+    tags: list[str] = []
+    discipline_score: int | None = None
+
+
+class ComprehensiveTrainingSessionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    start_date: date
+    current_date: date
+    mode: str
+    status: TrainingStatus
+    initial_cash: Decimal
+    cash: Decimal
+    realized_pnl: Decimal
+    review_notes: str
+    tags_json: str
+    discipline_score: int | None
+    created_at: datetime
+    updated_at: datetime
+    finished_at: datetime | None
+
+
+class ComprehensiveTrainingOrderRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    session_id: int
+    trade_date: date
+    security_code: str
+    security_name: str
+    side: PaperOrderSide
+    quantity: int
+    price: Decimal
+    fee: Decimal
+    pnl: Decimal
+    reason: str
+    plan: str
+    risk: str
+    created_at: datetime
+
+
+class ComprehensiveTrainingJournalRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    session_id: int
+    trade_date: date
+    entry_type: str
+    content: str
+    tags_json: str
+    created_at: datetime
+
+
+class ComprehensiveTrainingPositionRead(BaseModel):
+    security_code: str
+    security_name: str
+    quantity: int
+    avg_cost: Decimal
+    last_price: Decimal
+    market_value: Decimal
+    floating_pnl: Decimal
+    return_rate: float
+
+
+class ComprehensiveTrainingDetail(BaseModel):
+    session: ComprehensiveTrainingSessionRead
+    context: ComprehensiveTrainingContext
+    positions: list[ComprehensiveTrainingPositionRead]
+    orders: list[ComprehensiveTrainingOrderRead]
+    journal_entries: list[ComprehensiveTrainingJournalRead]
+    market_value: Decimal
+    equity: Decimal
+    total_return: float
+    max_drawdown: float
+    win_rate: float
+    trade_count: int
+    can_see_trade_date: date
+
+
+class ComprehensiveTrainingAIReviewResponse(BaseModel):
+    session_id: int
+    summary: str
+    repeated_errors: list[str]
+    next_plan: list[str]
+    execution_score: int
+
+
+# ---- Quant backtest ----
+
+
+class FactorDefinitionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: str
+    name: str
+    category: str
+    description: str
+    direction: int
+    enabled: bool
+    version: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class QuantStrategyConfig(BaseModel):
+    factors: dict[str, float] = {
+        "momentum_5d": 0.16,
+        "momentum_20d": 0.12,
+        "ma5_bias": 0.1,
+        "volume_ratio_5": 0.1,
+        "amount_rank": 0.1,
+        "sector_strength": 0.1,
+        "low_volatility_20d": 0.08,
+        "atr_14": 0.06,
+        "ma20_slope": 0.08,
+        "price_volume_corr_10d": 0.04,
+        "liquidity_shock": 0.04,
+        "intraday_strength": 0.02,
+    }
+    top_n: int = 5
+    max_positions: int = 5
+    max_position_pct: float = 0.2
+    min_amount: Decimal = Decimal("50000000")
+    min_price: Decimal = Decimal("3")
+    max_price: Decimal = Decimal("200")
+    holding_days: int = 5
+    rebalance_interval: int = 1
+    stop_loss_pct: float = 0.08
+    take_profit_pct: float = 0.2
+    fee_rate: float = 0.0003
+    tax_rate: float = 0.0005
+    slippage_rate: float = 0.0005
+    exclude_st: bool = True
+
+
+class QuantStrategyCreate(BaseModel):
+    name: str
+    description: str = ""
+    universe: str = "all_a"
+    config: QuantStrategyConfig = QuantStrategyConfig()
+    enabled: bool = True
+
+
+class QuantStrategyUpdate(BaseModel):
+    name: str
+    description: str = ""
+    universe: str = "all_a"
+    config: QuantStrategyConfig = QuantStrategyConfig()
+    enabled: bool = True
+
+
+class QuantStrategyRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str
+    universe: str
+    config_json: str
+    enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class QuantBacktestRunRequest(BaseModel):
+    strategy_id: int | None = None
+    name: str = "短线多因子回测"
+    start_date: date
+    end_date: date
+    initial_cash: Decimal = Decimal("1000000")
+    config: QuantStrategyConfig = QuantStrategyConfig()
+
+
+class QuantStrategyAssistantRequest(BaseModel):
+    prompt: str
+    base_config: QuantStrategyConfig = QuantStrategyConfig()
+    strategy_name: str = ""
+    use_ai: bool = True
+
+
+class QuantStrategyAssistantRule(BaseModel):
+    kind: str
+    label: str
+    value: str
+
+
+class QuantStrategyAssistantResponse(BaseModel):
+    name: str
+    description: str
+    config: QuantStrategyConfig
+    python_code: str
+    rules: list[QuantStrategyAssistantRule]
+    diagnostics: list[str]
+    warnings: list[str]
+    ai_used: bool = False
+
+
+class QuantStrategyAssistantCapability(BaseModel):
+    title: str
+    items: list[str]
+
+
+class QuantStrategyAssistantCapabilities(BaseModel):
+    examples: list[str]
+    capabilities: list[QuantStrategyAssistantCapability]
+    supported_factors: list[str]
+
+
+class QuantBacktestRunRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    strategy_id: int | None
+    name: str
+    start_date: date
+    end_date: date
+    initial_cash: Decimal
+    config_json: str
+    status: QuantBacktestStatus
+    total_return: float
+    annual_return: float
+    max_drawdown: float
+    sharpe: float
+    win_rate: float
+    turnover: float
+    trade_count: int
+    error_message: str
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class QuantBacktestTradeRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    run_id: int
+    trade_date: date
+    security_code: str
+    security_name: str
+    side: PaperOrderSide
+    quantity: int
+    price: Decimal
+    fee: Decimal
+    tax: Decimal
+    pnl: Decimal
+    reason: str
+    holding_days: int
+    created_at: datetime
+
+
+class QuantBacktestEquityPointRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    run_id: int
+    trade_date: date
+    cash: Decimal
+    market_value: Decimal
+    equity: Decimal
+    drawdown: float
+    position_count: int
+
+
+class QuantBacktestBenchmarkPoint(BaseModel):
+    trade_date: date
+    strategy_return: float
+    benchmark_return: float
+    excess_return: float
+
+
+class QuantBacktestMonthlyReturn(BaseModel):
+    month: str
+    return_rate: float
+    trade_count: int
+    win_rate: float
+
+
+class QuantBacktestTradeStats(BaseModel):
+    buy_count: int
+    sell_count: int
+    avg_pnl: Decimal
+    avg_win: Decimal
+    avg_loss: Decimal
+    best_trade: Decimal
+    worst_trade: Decimal
+    profit_factor: float
+    avg_holding_days: float
+    max_consecutive_losses: int
+
+
+class QuantBacktestRiskStats(BaseModel):
+    volatility: float
+    downside_volatility: float
+    sortino: float
+    calmar: float
+    best_day: float
+    worst_day: float
+    positive_days: int
+    negative_days: int
+    avg_position_count: float
+    max_position_count: int
+
+
+class QuantBacktestExposure(BaseModel):
+    date: date
+    cash_ratio: float
+    position_count: int
+
+
+class QuantBacktestFactorContribution(BaseModel):
+    code: str
+    name: str
+    weight: float
+    avg_value: float
+    contribution: float
+
+
+class QuantBacktestDataQuality(BaseModel):
+    trade_days: int
+    securities_seen: int
+    missing_price_trades: int
+    start_date: date | None
+    end_date: date | None
+    benchmark_available: bool
+
+
+class QuantBacktestAnalytics(BaseModel):
+    benchmark: list[QuantBacktestBenchmarkPoint]
+    monthly_returns: list[QuantBacktestMonthlyReturn]
+    trade_stats: QuantBacktestTradeStats
+    risk_stats: QuantBacktestRiskStats
+    exposure: list[QuantBacktestExposure]
+    factor_contributions: list[QuantBacktestFactorContribution]
+    data_quality: QuantBacktestDataQuality
+
+
+class QuantBacktestDetail(BaseModel):
+    run: QuantBacktestRunRead
+    equity: list[QuantBacktestEquityPointRead]
+    trades: list[QuantBacktestTradeRead]
+    analytics: QuantBacktestAnalytics
+    diagnostics: list[str] = []
+
+
 # ---- Settings ----
 
 
@@ -728,6 +1104,62 @@ class AIModelConfigTestResponse(BaseModel):
     model: str
     latency_ms: int
     response_preview: str
+    error: str | None = None
+
+
+class DatabaseSourceConfigRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    engine: str
+    host: str
+    port: int
+    database: str
+    username: str
+    password_masked: str | None
+    has_password: bool
+    charset: str
+    connect_timeout_seconds: int
+    enabled: bool
+    sqlalchemy_url_preview: str
+    restart_required: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class DatabaseSourceConfigUpdate(BaseModel):
+    engine: str = "mysql8"
+    host: str = "127.0.0.1"
+    port: int = 3306
+    database: str = "trade"
+    username: str = "root"
+    password: str | None = None
+    clear_password: bool = False
+    charset: str = "utf8mb4"
+    connect_timeout_seconds: int = 5
+    enabled: bool = False
+
+
+class DatabaseSourceConfigTestRequest(BaseModel):
+    engine: str | None = None
+    host: str | None = None
+    port: int | None = None
+    database: str | None = None
+    username: str | None = None
+    password: str | None = None
+    charset: str | None = None
+    connect_timeout_seconds: int | None = None
+
+
+class DatabaseSourceConfigTestResponse(BaseModel):
+    success: bool
+    engine: str
+    host: str
+    port: int
+    database: str
+    latency_ms: int
+    server_version: str | None = None
+    dialect: str | None = None
     error: str | None = None
 
 

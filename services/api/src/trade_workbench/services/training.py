@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from trade_workbench.domain.models import (
@@ -20,11 +20,16 @@ from trade_workbench.domain.models import (
     PaperOrderStatus,
     SectorSnapshot,
     Security,
+    SecurityStatus,
     StrategyType,
     TrainingJournalEntry,
     TrainingMode,
     TrainingSession,
     TrainingStatus,
+)
+from trade_workbench.services.ai_model_config import (
+    OpenAICompatibleClient,
+    get_enabled_ai_model_config,
 )
 
 FEE_RATE = Decimal("0.0003")
@@ -110,9 +115,13 @@ class TrainingService:
         mode: TrainingMode,
         source_candidate_id: int | None = None,
     ) -> TrainingSession:
-        security = self.session.scalar(select(Security).where(Security.code == security_code))
+        normalized_code = security_code.strip()
+        if not normalized_code and mode == TrainingMode.BLIND:
+            security = self._blind_security_for(trade_date)
+        else:
+            security = self.session.scalar(select(Security).where(Security.code == normalized_code))
         if security is None:
-            raise TrainingError("证券不存在")
+            raise TrainingError("证券不存在，请填写代码；盲练模式可留空自动抽样。")
 
         bars = self._bars_for(security.id, trade_date)
         if not bars:
@@ -139,6 +148,31 @@ class TrainingService:
         self.session.commit()
         self.session.refresh(training)
         return training
+
+    def _blind_security_for(self, trade_date: date) -> Security | None:
+        exact_or_future = self.session.scalars(
+            select(Security)
+            .join(Bar, Bar.security_id == Security.id)
+            .where(Security.status == SecurityStatus.ACTIVE)
+            .where(Bar.period.in_(self._period_aliases("daily")))
+            .where(
+                Bar.observed_at
+                >= datetime(trade_date.year, trade_date.month, trade_date.day)
+            )
+            .distinct()
+            .order_by(Security.code.asc())
+        ).first()
+        if exact_or_future is not None:
+            return exact_or_future
+
+        return self.session.scalars(
+            select(Security)
+            .join(Bar, Bar.security_id == Security.id)
+            .where(Security.status == SecurityStatus.ACTIVE)
+            .where(Bar.period.in_(self._period_aliases("daily")))
+            .distinct()
+            .order_by(Security.code.asc())
+        ).first()
 
     def create_sessions_from_candidates(
         self,
@@ -220,6 +254,32 @@ class TrainingService:
 
     def get_session(self, session_id: int) -> TrainingSession | None:
         return self.session.get(TrainingSession, session_id)
+
+    def delete_session(self, session_id: int) -> bool:
+        training = self.session.get(TrainingSession, session_id)
+        if training is None:
+            return False
+        self.session.execute(delete(PaperFill).where(PaperFill.session_id == session_id))
+        self.session.execute(delete(PaperOrder).where(PaperOrder.session_id == session_id))
+        self.session.execute(
+            delete(TrainingJournalEntry).where(TrainingJournalEntry.session_id == session_id)
+        )
+        self.session.delete(training)
+        self.session.commit()
+        return True
+
+    def delete_all_sessions(self) -> int:
+        session_ids = list(self.session.scalars(select(TrainingSession.id)))
+        if not session_ids:
+            return 0
+        self.session.execute(delete(PaperFill).where(PaperFill.session_id.in_(session_ids)))
+        self.session.execute(delete(PaperOrder).where(PaperOrder.session_id.in_(session_ids)))
+        self.session.execute(
+            delete(TrainingJournalEntry).where(TrainingJournalEntry.session_id.in_(session_ids))
+        )
+        self.session.execute(delete(TrainingSession).where(TrainingSession.id.in_(session_ids)))
+        self.session.commit()
+        return len(session_ids)
 
     def replay(self, session_id: int, period: str = "daily") -> ReplayState:
         training = self._require_session(session_id)
@@ -515,10 +575,41 @@ class TrainingService:
         training = self._require_session(session_id)
         stats = self.stats_for(training)
         metrics = self.trade_metrics(session_id)
+        replay = self.replay(session_id)
         tags = self._json_list(training.tags_json)
         journal_tags: list[str] = []
         for entry in training.journal_entries:
             journal_tags.extend(self._json_list(entry.tags_json))
+
+        visible_bars = replay.bars
+        start_bar = visible_bars[0] if visible_bars else None
+        end_bar = replay.current_bar
+        start_close = Decimal(start_bar.close) if start_bar else Decimal("0")
+        end_close = Decimal(end_bar.close) if end_bar else Decimal("0")
+        range_return = (
+            (end_close - start_close) / start_close if start_close > 0 else Decimal("0")
+        )
+        high_price = max((Decimal(bar.high) for bar in visible_bars), default=Decimal("0"))
+        low_price = min((Decimal(bar.low) for bar in visible_bars), default=Decimal("0"))
+        buy_fills = [fill for fill in training.fills if fill.side == PaperOrderSide.BUY]
+        sell_fills = [fill for fill in training.fills if fill.side == PaperOrderSide.SELL]
+        buy_text = "没有买入记录"
+        if buy_fills:
+            buy_text = "；".join(
+                f"{fill.quantity}股@{Decimal(fill.price):.2f}，费用{Decimal(fill.fee):.2f}"
+                for fill in buy_fills
+            )
+        sell_text = "没有卖出记录"
+        if sell_fills:
+            sell_text = "；".join(
+                f"{fill.quantity}股@{Decimal(fill.price):.2f}，PnL {Decimal(fill.pnl):.2f}"
+                for fill in sell_fills
+            )
+        trend_text = "震荡"
+        if range_return > Decimal("0.03"):
+            trend_text = "上涨"
+        elif range_return < Decimal("-0.03"):
+            trend_text = "下跌"
 
         repeated_errors: list[str] = []
         if stats.trade_count == 0:
@@ -556,11 +647,184 @@ class TrainingService:
             f"收益率 {stats.total_return:.2%}，交易 {stats.trade_count} 笔，"
             f"胜率 {stats.win_rate:.2%}，最大回撤 {stats.max_drawdown:.2%}。"
         )
-        return TrainingAIReview(
-            session_id=training.id,
-            summary=summary,
+        total_profit = replay.equity - Decimal(training.initial_cash)
+        summary = (
+            f"{training.security_name}({training.security_code}) 本次训练区间为 "
+            f"{start_bar.observed_at.date() if start_bar else training.trade_date} 至 "
+            f"{end_bar.observed_at.date() if end_bar else training.trade_date}，"
+            f"区间走势偏{trend_text}，首尾涨跌幅 {range_return:.2%}，"
+            f"最高 {high_price:.2f}、最低 {low_price:.2f}。"
+            f"买入情况：{buy_text}。卖出情况：{sell_text}。"
+            f"账户结果：总收益 {total_profit:.2f}，收益率 {stats.total_return:.2%}，"
+            f"交易 {stats.trade_count} 笔，胜率 {stats.win_rate:.2%}，"
+            f"最大回撤 {stats.max_drawdown:.2%}。"
+            f"综合判断：本次复盘应重点对照买入时点是否处于趋势延续阶段、"
+            f"卖出是否兑现计划，以及手续费和仓位对最终收益的影响。"
+        )
+        config = get_enabled_ai_model_config(self.session)
+        if config is None:
+            raise TrainingError("请先在配置页面启用AI模型并填写API Key，AI分析需要真实调用大模型。")
+
+        prompt = self._ai_review_prompt(
+            training=training,
+            replay=replay,
+            stats=stats,
+            metrics=metrics,
+            summary_seed=summary,
             repeated_errors=repeated_errors,
             next_plan=next_plan,
+        )
+        try:
+            content = OpenAICompatibleClient.from_config(config).analyze(prompt)
+            review = self._parse_ai_review_response(content, training.id)
+        except Exception as exc:
+            raise TrainingError(f"AI分析调用失败：{str(exc)[:300]}") from exc
+
+        return review
+
+    def _ai_review_prompt(
+        self,
+        *,
+        training: TrainingSession,
+        replay: ReplayState,
+        stats: TrainingStats,
+        metrics: list[TradeMetric],
+        summary_seed: str,
+        repeated_errors: list[str],
+        next_plan: list[str],
+    ) -> str:
+        bars = replay.bars[-160:]
+        payload = {
+            "task": (
+                "你是真实AI分析引擎。请基于下面训练数据，分析整段股票走势、"
+                "买入卖出行为、收益来源、风险和下一步改进。"
+            ),
+            "output_schema": {
+                "summary": "一段中文综合分析，必须包含走势、买入、卖出、收益、风险判断",
+                "repeated_errors": ["问题或风险点，2到5条"],
+                "next_plan": ["下一轮训练改进计划，3到6条"],
+                "execution_score": "0到100整数",
+            },
+            "rules": [
+                "只返回合法JSON，不要Markdown代码块。",
+                "不要编造未提供的数据。",
+                "A股红涨绿跌，买入和卖出都按训练K线收盘价成交。",
+            ],
+            "session": {
+                "id": training.id,
+                "security_code": training.security_code,
+                "security_name": training.security_name,
+                "trade_date": str(training.trade_date),
+                "status": str(training.status),
+                "initial_cash": str(training.initial_cash),
+                "cash": str(training.cash),
+                "position_qty": training.position_qty,
+                "avg_cost": str(training.avg_cost),
+                "realized_pnl": str(training.realized_pnl),
+                "current_bar_index": training.current_bar_index,
+                "review_notes": training.review_notes,
+            },
+            "replay": {
+                "current_date": replay.current_bar.observed_at.date().isoformat()
+                if replay.current_bar
+                else None,
+                "current_close": str(replay.current_bar.close) if replay.current_bar else None,
+                "visible_count": replay.visible_count,
+                "position_market_value": str(replay.position_market_value),
+                "floating_pnl": str(replay.floating_pnl),
+                "equity": str(replay.equity),
+                "progress": replay.progress,
+            },
+            "stats": {
+                "total_return": stats.total_return,
+                "realized_pnl": str(stats.realized_pnl),
+                "max_drawdown": stats.max_drawdown,
+                "trade_count": stats.trade_count,
+                "win_rate": stats.win_rate,
+                "profit_loss_ratio": stats.profit_loss_ratio,
+                "discipline_score": stats.discipline_score,
+            },
+            "orders": [
+                {
+                    "side": str(order.side),
+                    "quantity": order.quantity,
+                    "bar_index": order.bar_index,
+                    "reason": order.reason,
+                    "status": str(order.status),
+                }
+                for order in training.orders
+            ],
+            "fills": [
+                {
+                    "side": str(fill.side),
+                    "quantity": fill.quantity,
+                    "price": str(fill.price),
+                    "fee": str(fill.fee),
+                    "pnl": str(fill.pnl),
+                    "bar_index": fill.order.bar_index,
+                }
+                for fill in training.fills
+            ],
+            "trade_metrics": [
+                {
+                    "quantity": metric.quantity,
+                    "entry_price": str(metric.entry_price),
+                    "exit_price": str(metric.exit_price),
+                    "holding_bars": metric.holding_bars,
+                    "pnl": str(metric.pnl),
+                    "return_rate": metric.return_rate,
+                    "r_multiple": metric.r_multiple,
+                }
+                for metric in metrics
+            ],
+            "bars": [
+                {
+                    "date": bar.observed_at.date().isoformat(),
+                    "open": str(bar.open),
+                    "high": str(bar.high),
+                    "low": str(bar.low),
+                    "close": str(bar.close),
+                    "volume": str(bar.volume),
+                }
+                for bar in bars
+            ],
+            "local_observation_seed": {
+                "summary": summary_seed,
+                "repeated_errors": repeated_errors,
+                "next_plan": next_plan,
+            },
+        }
+        return json.dumps(payload, ensure_ascii=False)
+
+    def _parse_ai_review_response(self, content: str, session_id: int) -> TrainingAIReview:
+        text = content.strip()
+        if text.startswith("```"):
+            lines = [line for line in text.splitlines() if not line.strip().startswith("```")]
+            text = "\n".join(lines).strip()
+        start = text.find("{")
+        end = text.rfind("}")
+        if start >= 0 and end > start:
+            text = text[start : end + 1]
+        payload = json.loads(text)
+        summary = str(payload.get("summary") or "").strip()
+        if not summary:
+            raise ValueError("AI response missing summary")
+
+        repeated_errors = payload.get("repeated_errors") or []
+        next_plan = payload.get("next_plan") or []
+        if not isinstance(repeated_errors, list):
+            repeated_errors = [str(repeated_errors)]
+        if not isinstance(next_plan, list):
+            next_plan = [str(next_plan)]
+        execution_score = int(payload.get("execution_score") or 0)
+
+        return TrainingAIReview(
+            session_id=session_id,
+            summary=summary[:2000],
+            repeated_errors=[str(item).strip() for item in repeated_errors if str(item).strip()][
+                :8
+            ],
+            next_plan=[str(item).strip() for item in next_plan if str(item).strip()][:8],
             execution_score=max(0, min(100, execution_score)),
         )
 
@@ -665,7 +929,7 @@ class TrainingService:
 
         previous_cost = Decimal(training.avg_cost) * Decimal(training.position_qty)
         next_qty = training.position_qty + quantity
-        training.avg_cost = self._money((previous_cost + gross + fee) / Decimal(next_qty))
+        training.avg_cost = self._cost((previous_cost + gross + fee) / Decimal(next_qty))
         training.position_qty = next_qty
         training.cash = self._money(Decimal(training.cash) - total_cost)
         self.session.add(
@@ -827,6 +1091,9 @@ class TrainingService:
 
     def _money(self, value: Decimal) -> Decimal:
         return value.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+    def _cost(self, value: Decimal) -> Decimal:
+        return value.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
 
     def _json_list(self, value: str) -> list[str]:
         try:

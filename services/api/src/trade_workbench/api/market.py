@@ -27,7 +27,7 @@ SessionDependency = Annotated[Session, Depends(get_session)]
 @router.get("/securities", response_model=list[SecurityRead])
 def list_securities(
     session: SessionDependency,
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    limit: Annotated[int, Query(ge=1, le=6000)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[SecurityRead]:
     securities = MarketRepository(session).list_securities(limit=limit, offset=offset)

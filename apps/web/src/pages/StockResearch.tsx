@@ -99,8 +99,8 @@ export function StockResearch() {
               : '候选事实、透明评分、观察计划与历史表现'}
           </p>
         </div>
-        <Link className="back-link" to="/candidates">
-          返回候选池
+        <Link className="back-link" to="/market">
+          返回市场驾驶舱
         </Link>
       </section>
 

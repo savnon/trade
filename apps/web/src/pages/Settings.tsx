@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  getDatabaseSourceConfig,
   getAIModelConfig,
+  saveDatabaseSourceConfig,
   saveAIModelConfig,
+  testDatabaseSourceConfig,
   testAIModelConfig,
 } from '../api/client'
-import type { AIModelConfig, AIModelConfigTestResponse } from '../api/types'
+import type {
+  AIModelConfig,
+  AIModelConfigTestResponse,
+  DatabaseSourceConfig,
+  DatabaseSourceConfigTestResponse,
+} from '../api/types'
 import { ErrorBox, LoadingSpinner, MetricCard } from '../components/EmotionBadge'
 
 const providerOptions = [
@@ -34,6 +42,27 @@ function emptyForm(): AIModelConfig {
   }
 }
 
+function emptyDatabaseForm(): DatabaseSourceConfig {
+  const now = new Date().toISOString()
+  return {
+    id: 1,
+    engine: 'mysql8',
+    host: '127.0.0.1',
+    port: 3306,
+    database: 'trade',
+    username: 'root',
+    password_masked: null,
+    has_password: false,
+    charset: 'utf8mb4',
+    connect_timeout_seconds: 5,
+    enabled: false,
+    sqlalchemy_url_preview: 'mysql+pymysql://root:@127.0.0.1:3306/trade?charset=utf8mb4',
+    restart_required: false,
+    created_at: now,
+    updated_at: now,
+  }
+}
+
 function formatTime(value: string) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
@@ -51,14 +80,21 @@ function formatTime(value: string) {
 
 export function Settings() {
   const [form, setForm] = useState<AIModelConfig>(emptyForm())
+  const [databaseForm, setDatabaseForm] = useState<DatabaseSourceConfig>(emptyDatabaseForm())
   const [apiKey, setApiKey] = useState('')
+  const [databasePassword, setDatabasePassword] = useState('')
   const [clearApiKey, setClearApiKey] = useState(false)
+  const [clearDatabasePassword, setClearDatabasePassword] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [savingDatabase, setSavingDatabase] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [testingDatabase, setTestingDatabase] = useState(false)
   const [error, setError] = useState('')
   const [savedAt, setSavedAt] = useState('')
+  const [databaseSavedAt, setDatabaseSavedAt] = useState('')
   const [testResult, setTestResult] = useState<AIModelConfigTestResponse | null>(null)
+  const [databaseTestResult, setDatabaseTestResult] = useState<DatabaseSourceConfigTestResponse | null>(null)
 
   const selectedProvider = useMemo(
     () => providerOptions.find((item) => item.value === form.provider) ?? providerOptions[0],
@@ -68,7 +104,12 @@ export function Settings() {
   useEffect(() => {
     async function load() {
       try {
-        setForm(await getAIModelConfig())
+        const [aiConfig, databaseConfig] = await Promise.all([
+          getAIModelConfig(),
+          getDatabaseSourceConfig(),
+        ])
+        setForm(aiConfig)
+        setDatabaseForm(databaseConfig)
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err))
       } finally {
@@ -80,6 +121,10 @@ export function Settings() {
 
   function patch(next: Partial<AIModelConfig>) {
     setForm((current) => ({ ...current, ...next }))
+  }
+
+  function patchDatabase(next: Partial<DatabaseSourceConfig>) {
+    setDatabaseForm((current) => ({ ...current, ...next }))
   }
 
   async function submit() {
@@ -134,14 +179,66 @@ export function Settings() {
     }
   }
 
+  async function submitDatabase() {
+    setSavingDatabase(true)
+    setError('')
+    setDatabaseSavedAt('')
+    try {
+      const updated = await saveDatabaseSourceConfig({
+        engine: 'mysql8',
+        host: databaseForm.host,
+        port: databaseForm.port,
+        database: databaseForm.database,
+        username: databaseForm.username,
+        password: databasePassword.trim() ? databasePassword.trim() : null,
+        clear_password: clearDatabasePassword,
+        charset: databaseForm.charset,
+        connect_timeout_seconds: databaseForm.connect_timeout_seconds,
+        enabled: databaseForm.enabled,
+      })
+      setDatabaseForm(updated)
+      setDatabasePassword('')
+      setClearDatabasePassword(false)
+      setDatabaseSavedAt(formatTime(updated.updated_at))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSavingDatabase(false)
+    }
+  }
+
+  async function runDatabaseTest() {
+    setTestingDatabase(true)
+    setError('')
+    setDatabaseTestResult(null)
+    try {
+      const result = await testDatabaseSourceConfig({
+        engine: 'mysql8',
+        host: databaseForm.host,
+        port: databaseForm.port,
+        database: databaseForm.database,
+        username: databaseForm.username,
+        password: databasePassword.trim() ? databasePassword.trim() : null,
+        charset: databaseForm.charset,
+        connect_timeout_seconds: databaseForm.connect_timeout_seconds,
+      })
+      setDatabaseTestResult(result)
+      if (result.success) patchDatabase({ enabled: true })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setTestingDatabase(false)
+    }
+  }
+
   if (loading) return <LoadingSpinner text="正在加载配置..." />
 
   return (
     <section>
       <div className="panel-heading">
         <div>
-          <h2>AI 模型配置</h2>
-          <p>配置用于候选股证据分析和交易复盘总结的大模型连接。</p>
+          <h2>系统配置</h2>
+          <p>配置 MySQL 8 数据源和用于候选股证据分析、交易复盘总结的大模型连接。</p>
         </div>
         <button className="primary-action" type="button" onClick={() => void runTest()} disabled={testing}>
           {testing ? '测试中...' : '测试连接'}
@@ -151,10 +248,147 @@ export function Settings() {
       {error && <ErrorBox message={error} />}
 
       <div className="metric-grid">
+        <MetricCard label="数据库" value={databaseForm.enabled ? 'MySQL 8' : 'SQLite'} sub={databaseForm.enabled ? databaseForm.host : '当前仍使用本地库'} tone={databaseForm.enabled ? 'rise' : 'neutral'} />
         <MetricCard label="状态" value={form.enabled ? '启用' : '停用'} sub="启用后用于真实 AI 分析" tone={form.enabled ? 'rise' : 'neutral'} />
         <MetricCard label="密钥" value={form.has_api_key ? '已配置' : '未配置'} sub={form.api_key_masked ?? '不会回传完整密钥'} />
         <MetricCard label="模型" value={form.model || '-'} sub={selectedProvider.label} />
-        <MetricCard label="更新时间" value={formatTime(form.updated_at).slice(5, 16)} sub="北京时间" />
+      </div>
+
+      <div className="settings-layout">
+        <form
+          className="settings-card settings-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submitDatabase()
+          }}
+        >
+          <div className="section-title">
+            <div>
+              <span>DATABASE SOURCE</span>
+              <strong>MySQL 8 数据源</strong>
+            </div>
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                checked={databaseForm.enabled}
+                onChange={(event) => patchDatabase({ enabled: event.target.checked })}
+              />
+              启用
+            </label>
+          </div>
+
+          <div className="settings-row three">
+            <label>
+              Host
+              <input value={databaseForm.host} onChange={(event) => patchDatabase({ host: event.target.value })} />
+            </label>
+            <label>
+              Port
+              <input type="number" value={databaseForm.port} onChange={(event) => patchDatabase({ port: Number(event.target.value) })} />
+            </label>
+            <label>
+              Charset
+              <input value={databaseForm.charset} onChange={(event) => patchDatabase({ charset: event.target.value })} />
+            </label>
+          </div>
+
+          <div className="settings-row">
+            <label>
+              Database
+              <input value={databaseForm.database} onChange={(event) => patchDatabase({ database: event.target.value })} />
+            </label>
+            <label>
+              Username
+              <input value={databaseForm.username} onChange={(event) => patchDatabase({ username: event.target.value })} />
+            </label>
+          </div>
+
+          <div className="settings-row">
+            <label>
+              Password
+              <input
+                type="password"
+                value={databasePassword}
+                disabled={clearDatabasePassword}
+                onChange={(event) => setDatabasePassword(event.target.value)}
+                placeholder={databaseForm.has_password ? '留空保持不变' : '请输入 MySQL 密码'}
+              />
+            </label>
+            <label>
+              连接超时秒数
+              <input
+                type="number"
+                min="1"
+                max="60"
+                value={databaseForm.connect_timeout_seconds}
+                onChange={(event) => patchDatabase({ connect_timeout_seconds: Number(event.target.value) })}
+              />
+            </label>
+          </div>
+
+          <label className="settings-check">
+            <input
+              type="checkbox"
+              checked={clearDatabasePassword}
+              onChange={(event) => setClearDatabasePassword(event.target.checked)}
+            />
+            清空已保存的 MySQL 密码
+          </label>
+
+          <label>
+            SQLAlchemy URL 预览
+            <input value={databaseForm.sqlalchemy_url_preview} readOnly />
+          </label>
+
+          {databaseForm.restart_required && (
+            <p className="settings-warning">
+              已启用 MySQL 配置。要让应用实际切换数据库，需要用上面的连接串设置 DATABASE_URL，并执行迁移后重启服务。
+            </p>
+          )}
+
+          <div className="settings-actions">
+            <button type="submit" disabled={savingDatabase}>{savingDatabase ? '保存中...' : '保存 MySQL 配置'}</button>
+            <button type="button" disabled={testingDatabase} onClick={() => void runDatabaseTest()}>
+              {testingDatabase ? '测试中...' : '测试 MySQL'}
+            </button>
+            {databaseSavedAt && <span>已保存：{databaseSavedAt}</span>}
+          </div>
+        </form>
+
+        <aside className="settings-card">
+          <div className="section-title">
+            <div>
+              <span>MYSQL TEST</span>
+              <strong>数据源验证</strong>
+            </div>
+            <span className={`tag ${databaseTestResult?.success ? 'rise-tag' : ''}`}>
+              {databaseTestResult ? (databaseTestResult.success ? 'OK' : 'ERROR') : '未测试'}
+            </span>
+          </div>
+
+          {databaseTestResult ? (
+            <div className="settings-test-result">
+              <div><span>地址</span><strong>{databaseTestResult.host}:{databaseTestResult.port}</strong></div>
+              <div><span>数据库</span><strong>{databaseTestResult.database}</strong></div>
+              <div><span>延迟</span><strong>{databaseTestResult.latency_ms} ms</strong></div>
+              <div><span>版本</span><strong>{databaseTestResult.server_version ?? '-'}</strong></div>
+              <p className={databaseTestResult.success ? 'rise-text' : 'fall-text'}>
+                {databaseTestResult.success ? 'MySQL 连接成功。' : databaseTestResult.error}
+              </p>
+            </div>
+          ) : (
+            <p className="muted-copy">
+              测试会执行 SELECT VERSION()。如果提示缺少 pymysql，需要先安装 MySQL 驱动后再切换数据库。
+            </p>
+          )}
+
+          <div className="settings-guide">
+            <h3>切换步骤</h3>
+            <p>保存并测试成功后，把预览连接串作为 DATABASE_URL，运行 alembic upgrade head，再重启应用。当前页面保存配置本身不会热切换运行中的数据库连接。</p>
+            <h3>建议</h3>
+            <p>MySQL 8 建议使用 utf8mb4 字符集，数据库需提前创建，账号需要建表、读写和索引权限。</p>
+          </div>
+        </aside>
       </div>
 
       <div className="settings-layout">

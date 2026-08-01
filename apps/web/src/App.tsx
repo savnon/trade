@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import './App.css'
 
 import { MarketDashboard } from './pages/MarketDashboard'
-import { CandidatePool } from './pages/CandidatePool'
 import { StockResearch } from './pages/StockResearch'
-import { Messages } from './pages/Messages'
 import { Review } from './pages/Review'
-import { Strategy } from './pages/Strategy'
 import { Training } from './pages/Training'
 import { ComprehensiveTraining } from './pages/ComprehensiveTraining'
 import { DataDownload } from './pages/DataDownload'
+import { QuantBacktest } from './pages/QuantBacktest'
 import { Settings } from './pages/Settings'
 import { chatWithAssistant, getHealth } from './api/client'
 import type { AssistantChatMessage, HealthResponse } from './api/types'
@@ -18,16 +16,16 @@ import type { AssistantChatMessage, HealthResponse } from './api/types'
 type ServiceState = 'checking' | 'online' | 'offline'
 
 const NAV_ITEMS = [
-  { path: '/', label: '市场', icon: '市', page: 'MARKET' },
-  { path: '/candidates', label: '候选池', icon: '选', page: 'CANDIDATES' },
-  { path: '/messages', label: '消息', icon: '信', page: 'MESSAGES' },
-  { path: '/review', label: '复盘', icon: '盘', page: 'REVIEW' },
-  { path: '/training', label: '训练', icon: '练', page: 'TRAINING' },
-  { path: '/training/comprehensive', label: '综合训练', icon: '综', page: 'COMPREHENSIVE_TRAINING' },
-  { path: '/downloads', label: '数据下载', icon: '数', page: 'DOWNLOADS' },
-  { path: '/strategy', label: '策略', icon: '策', page: 'STRATEGY' },
-  { path: '/settings', label: 'AI配置', icon: 'AI', page: 'SETTINGS' },
+  { path: '/market', label: '市场驾驶舱', icon: '市', group: '短线研究', page: 'MARKET' },
+  { path: '/review', label: '复盘', icon: '盘', group: '复盘训练', page: 'REVIEW' },
+  { path: '/training', label: '单股训练', icon: '练', group: '复盘训练', page: 'TRAINING' },
+  { path: '/training/comprehensive', label: '综合训练', icon: '综', group: '复盘训练', page: 'COMPREHENSIVE_TRAINING' },
+  { path: '/quant', label: 'AI量化', icon: '量', group: '策略实验', page: 'QUANT' },
+  { path: '/downloads', label: '数据中心', icon: '数', group: '系统', page: 'DOWNLOADS' },
+  { path: '/settings', label: '配置', icon: '配', group: '系统', page: 'SETTINGS' },
 ]
+
+const NAV_GROUPS = Array.from(new Set(NAV_ITEMS.map((item) => item.group)))
 
 function App() {
   const [serviceState, setServiceState] = useState<ServiceState>('checking')
@@ -63,6 +61,7 @@ function App() {
   const currentNav = location.pathname.startsWith('/research/')
     ? { label: '个股研究' }
     : NAV_ITEMS.find((item) => item.path === location.pathname)
+      ?? (location.pathname === '/sectors' ? NAV_ITEMS.find((item) => item.path === '/market') : undefined)
 
   function toggleAssistant() {
     setAssistantCollapsed((current) => {
@@ -157,18 +156,23 @@ function App() {
       <div className={`workspace ${assistantCollapsed ? 'assistant-collapsed' : ''}`}>
         <aside className="sidebar" aria-label="主导航">
           <nav>
-            {NAV_ITEMS.map((item) => (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                className={({ isActive }) => (isActive ? 'active' : '')}
-                style={{ textDecoration: 'none' }}
-              >
-                <button type="button" style={{ width: '100%', border: 0, background: 'inherit' }}>
-                  <span>{item.icon}</span>
-                  {item.label}
-                </button>
-              </NavLink>
+            {NAV_GROUPS.map((group) => (
+              <div className="nav-group" key={group}>
+                <small>{group}</small>
+                {NAV_ITEMS.filter((item) => item.group === group).map((item) => (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    className={({ isActive }) => (isActive ? 'active' : '')}
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <button type="button" style={{ width: '100%', border: 0, background: 'inherit' }}>
+                      <span>{item.icon}</span>
+                      {item.label}
+                    </button>
+                  </NavLink>
+                ))}
+              </div>
             ))}
           </nav>
           <div className="scope-card">
@@ -180,16 +184,17 @@ function App() {
 
         <main className="main-panel">
           <Routes>
-            <Route path="/" element={<MarketDashboard />} />
+            <Route path="/" element={<Navigate to="/market" replace />} />
+            <Route path="/market" element={<MarketDashboard />} />
             <Route path="/sectors" element={<MarketDashboard />} />
-            <Route path="/candidates" element={<CandidatePool />} />
+            <Route path="/candidates" element={<Navigate to="/market" replace />} />
             <Route path="/research/:candidateId" element={<StockResearch />} />
-            <Route path="/messages" element={<Messages />} />
+            <Route path="/messages" element={<Navigate to="/market" replace />} />
             <Route path="/review" element={<Review />} />
             <Route path="/training" element={<Training />} />
             <Route path="/training/comprehensive" element={<ComprehensiveTraining />} />
             <Route path="/downloads" element={<DataDownload />} />
-            <Route path="/strategy" element={<Strategy />} />
+            <Route path="/quant" element={<QuantBacktest />} />
             <Route path="/settings" element={<Settings />} />
           </Routes>
         </main>

@@ -55,6 +55,18 @@ export interface MarketSnapshot {
   observed_at: string
 }
 
+export interface Security {
+  code: string
+  name: string
+  exchange: string
+  board: string
+  status: string
+  listed_on: string | null
+  is_risk_warning: boolean
+  source: string
+  observed_at: string
+}
+
 export interface LimitEvent {
   security_code: string
   security_name: string
@@ -488,6 +500,99 @@ export interface ComprehensiveTrainingContext {
   stock_pool: ComprehensiveStock[]
 }
 
+export type ComprehensiveTrainingMode =
+  | 'dragon'
+  | 'sector_main'
+  | 'old_duck_head'
+  | 'two_to_three'
+  | 'first_board'
+
+export interface ComprehensiveTrainingSessionCreate {
+  start_date: string
+  initial_cash: number
+  mode: ComprehensiveTrainingMode
+  name?: string
+}
+
+export interface ComprehensiveTrainingSession {
+  id: number
+  name: string
+  start_date: string
+  current_date: string
+  mode: ComprehensiveTrainingMode
+  status: TrainingStatus
+  initial_cash: number
+  cash: number
+  realized_pnl: number
+  review_notes: string
+  tags_json: string
+  discipline_score: number | null
+  created_at: string
+  updated_at: string
+  finished_at: string | null
+}
+
+export interface ComprehensiveTrainingOrder {
+  id: number
+  session_id: number
+  trade_date: string
+  security_code: string
+  security_name: string
+  side: PaperOrderSide
+  quantity: number
+  price: number
+  fee: number
+  pnl: number
+  reason: string
+  plan: string
+  risk: string
+  created_at: string
+}
+
+export interface ComprehensiveTrainingJournalEntry {
+  id: number
+  session_id: number
+  trade_date: string
+  entry_type: string
+  content: string
+  tags_json: string
+  created_at: string
+}
+
+export interface ComprehensiveTrainingPosition {
+  security_code: string
+  security_name: string
+  quantity: number
+  avg_cost: number
+  last_price: number
+  market_value: number
+  floating_pnl: number
+  return_rate: number
+}
+
+export interface ComprehensiveTrainingDetail {
+  session: ComprehensiveTrainingSession
+  context: ComprehensiveTrainingContext
+  positions: ComprehensiveTrainingPosition[]
+  orders: ComprehensiveTrainingOrder[]
+  journal_entries: ComprehensiveTrainingJournalEntry[]
+  market_value: number
+  equity: number
+  total_return: number
+  max_drawdown: number
+  win_rate: number
+  trade_count: number
+  can_see_trade_date: string
+}
+
+export interface ComprehensiveTrainingAIReview {
+  session_id: number
+  summary: string
+  repeated_errors: string[]
+  next_plan: string[]
+  execution_score: number
+}
+
 // ---- Data download types ----
 
 export type DownloadTaskStatus =
@@ -620,6 +725,60 @@ export interface AIModelConfigTestResponse {
   error: string | null
 }
 
+export interface DatabaseSourceConfig {
+  id: number
+  engine: string
+  host: string
+  port: number
+  database: string
+  username: string
+  password_masked: string | null
+  has_password: boolean
+  charset: string
+  connect_timeout_seconds: number
+  enabled: boolean
+  sqlalchemy_url_preview: string
+  restart_required: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface DatabaseSourceConfigUpdate {
+  engine: string
+  host: string
+  port: number
+  database: string
+  username: string
+  password?: string | null
+  clear_password?: boolean
+  charset: string
+  connect_timeout_seconds: number
+  enabled: boolean
+}
+
+export interface DatabaseSourceConfigTestRequest {
+  engine?: string
+  host?: string
+  port?: number
+  database?: string
+  username?: string
+  password?: string | null
+  charset?: string
+  connect_timeout_seconds?: number
+}
+
+export interface DatabaseSourceConfigTestResponse {
+  success: boolean
+  engine: string
+  host: string
+  port: number
+  database: string
+  latency_ms: number
+  server_version: string | null
+  dialect: string | null
+  error: string | null
+}
+
 export interface AssistantChatMessage {
   role: 'user' | 'assistant'
   content: string
@@ -638,4 +797,240 @@ export interface AssistantChatResponse {
   used_ai: boolean
   fallback_reason: string | null
   data_sources: string[]
+}
+
+// ---- Quant backtest ----
+
+export interface FactorDefinition {
+  id: number
+  code: string
+  name: string
+  category: string
+  description: string
+  direction: number
+  enabled: boolean
+  version: string
+  created_at: string
+  updated_at: string
+}
+
+export interface QuantStrategyConfig {
+  factors: Record<string, number>
+  top_n: number
+  max_positions: number
+  max_position_pct: number
+  min_amount: number
+  min_price: number
+  max_price: number
+  holding_days: number
+  rebalance_interval: number
+  stop_loss_pct: number
+  take_profit_pct: number
+  fee_rate: number
+  tax_rate: number
+  slippage_rate: number
+  exclude_st: boolean
+}
+
+export interface QuantStrategy {
+  id: number
+  name: string
+  description: string
+  universe: string
+  config_json: string
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface QuantStrategyCreate {
+  name: string
+  description?: string
+  universe?: string
+  config: QuantStrategyConfig
+  enabled?: boolean
+}
+
+export interface QuantStrategyUpdate {
+  name: string
+  description?: string
+  universe?: string
+  config: QuantStrategyConfig
+  enabled?: boolean
+}
+
+export type QuantBacktestStatus = 'pending' | 'running' | 'success' | 'failed'
+
+export interface QuantBacktestRunRequest {
+  strategy_id?: number | null
+  name: string
+  start_date: string
+  end_date: string
+  initial_cash: number
+  config: QuantStrategyConfig
+}
+
+export interface QuantStrategyAssistantRequest {
+  prompt: string
+  base_config: QuantStrategyConfig
+  strategy_name?: string
+  use_ai?: boolean
+}
+
+export interface QuantStrategyAssistantRule {
+  kind: string
+  label: string
+  value: string
+}
+
+export interface QuantStrategyAssistantResponse {
+  name: string
+  description: string
+  config: QuantStrategyConfig
+  python_code: string
+  rules: QuantStrategyAssistantRule[]
+  diagnostics: string[]
+  warnings: string[]
+  ai_used: boolean
+}
+
+export interface QuantStrategyAssistantCapability {
+  title: string
+  items: string[]
+}
+
+export interface QuantStrategyAssistantCapabilities {
+  examples: string[]
+  capabilities: QuantStrategyAssistantCapability[]
+  supported_factors: string[]
+}
+
+export interface QuantBacktestRun {
+  id: number
+  strategy_id: number | null
+  name: string
+  start_date: string
+  end_date: string
+  initial_cash: number
+  config_json: string
+  status: QuantBacktestStatus
+  total_return: number
+  annual_return: number
+  max_drawdown: number
+  sharpe: number
+  win_rate: number
+  turnover: number
+  trade_count: number
+  error_message: string
+  started_at: string
+  finished_at: string | null
+}
+
+export interface QuantBacktestTrade {
+  id: number
+  run_id: number
+  trade_date: string
+  security_code: string
+  security_name: string
+  side: PaperOrderSide
+  quantity: number
+  price: number
+  fee: number
+  tax: number
+  pnl: number
+  reason: string
+  holding_days: number
+  created_at: string
+}
+
+export interface QuantBacktestEquityPoint {
+  id: number
+  run_id: number
+  trade_date: string
+  cash: number
+  market_value: number
+  equity: number
+  drawdown: number
+  position_count: number
+}
+
+export interface QuantBacktestBenchmarkPoint {
+  trade_date: string
+  strategy_return: number
+  benchmark_return: number
+  excess_return: number
+}
+
+export interface QuantBacktestMonthlyReturn {
+  month: string
+  return_rate: number
+  trade_count: number
+  win_rate: number
+}
+
+export interface QuantBacktestTradeStats {
+  buy_count: number
+  sell_count: number
+  avg_pnl: number
+  avg_win: number
+  avg_loss: number
+  best_trade: number
+  worst_trade: number
+  profit_factor: number
+  avg_holding_days: number
+  max_consecutive_losses: number
+}
+
+export interface QuantBacktestRiskStats {
+  volatility: number
+  downside_volatility: number
+  sortino: number
+  calmar: number
+  best_day: number
+  worst_day: number
+  positive_days: number
+  negative_days: number
+  avg_position_count: number
+  max_position_count: number
+}
+
+export interface QuantBacktestExposure {
+  date: string
+  cash_ratio: number
+  position_count: number
+}
+
+export interface QuantBacktestFactorContribution {
+  code: string
+  name: string
+  weight: number
+  avg_value: number
+  contribution: number
+}
+
+export interface QuantBacktestDataQuality {
+  trade_days: number
+  securities_seen: number
+  missing_price_trades: number
+  start_date: string | null
+  end_date: string | null
+  benchmark_available: boolean
+}
+
+export interface QuantBacktestAnalytics {
+  benchmark: QuantBacktestBenchmarkPoint[]
+  monthly_returns: QuantBacktestMonthlyReturn[]
+  trade_stats: QuantBacktestTradeStats
+  risk_stats: QuantBacktestRiskStats
+  exposure: QuantBacktestExposure[]
+  factor_contributions: QuantBacktestFactorContribution[]
+  data_quality: QuantBacktestDataQuality
+}
+
+export interface QuantBacktestDetail {
+  run: QuantBacktestRun
+  equity: QuantBacktestEquityPoint[]
+  trades: QuantBacktestTrade[]
+  analytics: QuantBacktestAnalytics
+  diagnostics: string[]
 }
