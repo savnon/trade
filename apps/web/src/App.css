@@ -1732,7 +1732,7 @@
 
 .comprehensive-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) 310px;
   gap: 12px;
   align-items: start;
 }
@@ -1751,6 +1751,18 @@
 .comprehensive-side {
   display: grid;
   gap: 12px;
+}
+
+.comprehensive-action-side {
+  align-self: start;
+}
+
+.comprehensive-kline-workbench .kline-chart svg {
+  height: 430px;
+}
+
+.comprehensive-side-kline-legacy {
+  display: none;
 }
 
 .market-brief {
@@ -2114,13 +2126,63 @@
 }
 
 .comprehensive-order > div,
-.position-list > div {
+.position-list > div,
+.position-list > button {
   display: flex;
   justify-content: space-between;
   gap: 10px;
   padding: 9px;
   background: var(--surface-muted);
   border-radius: 7px;
+}
+
+.position-list > button {
+  width: 100%;
+  color: var(--text);
+  border: 1px solid transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.position-list > button:hover {
+  border-color: rgba(82, 111, 209, 0.35);
+  background: var(--accent-soft);
+}
+
+.position-list > button small {
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.comprehensive-return-summary {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+.comprehensive-return-summary > div {
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.comprehensive-quick-order {
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+.comprehensive-action-side .comprehensive-quick-order button:first-child {
+  color: #fff;
+  background: #2f5fe3;
+}
+
+.comprehensive-action-side .comprehensive-quick-order button:nth-child(2) {
+  color: #fff;
+  background: #e77882;
 }
 
 .comprehensive-order label {

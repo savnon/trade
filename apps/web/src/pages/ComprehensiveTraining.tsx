@@ -222,13 +222,13 @@ export function ComprehensiveTraining() {
     }
   }
 
-  async function place(side: 'buy' | 'sell') {
-    if (!activeId || !selected || quantity <= 0) return
+  async function place(side: 'buy' | 'sell', overrideQuantity = quantity, overrideReason = reason, overridePlan = plan, overrideRisk = risk) {
+    if (!activeId || !selected || overrideQuantity <= 0) return
     const validation = validateOrder(side, {
-      quantity,
-      reason,
-      plan,
-      risk,
+      quantity: overrideQuantity,
+      reason: overrideReason,
+      plan: overridePlan,
+      risk: overrideRisk,
       selectedPositionQty: selectedPosition?.quantity ?? 0,
       selected,
       detail,
@@ -244,10 +244,10 @@ export function ComprehensiveTraining() {
       const data = await placeComprehensiveTrainingOrder(activeId, {
         side,
         security_code: selected.security_code,
-        quantity,
-        reason,
-        plan,
-        risk,
+        quantity: overrideQuantity,
+        reason: overrideReason,
+        plan: overridePlan,
+        risk: overrideRisk,
       })
       setReason('')
       setPlan('')
@@ -259,6 +259,30 @@ export function ComprehensiveTraining() {
     } finally {
       setLoading(false)
     }
+  }
+
+  async function quickPlace(side: 'buy' | 'sell') {
+    if (!detail || !selected) return
+    const price = Number(selected.close)
+    if (!Number.isFinite(price) || price <= 0) {
+      setError('当前股票价格不可用，无法快捷下单。')
+      return
+    }
+    const nextQuantity = side === 'buy'
+      ? lotQuantity(Number(detail.session.cash) / (price * 1.0003))
+      : lotQuantity(selectedPosition?.quantity ?? 0)
+    if (nextQuantity <= 0) {
+      setError(side === 'buy' ? '可用现金不足以买入一手。' : '当前选中股票没有可卖持仓。')
+      return
+    }
+    setQuantity(nextQuantity)
+    await place(
+      side,
+      nextQuantity,
+      reason.trim() || (side === 'buy' ? '综合训练全部买入' : '综合训练全部卖出'),
+      plan.trim() || '按次日强弱执行去留，弱于预期则降低仓位或退出。',
+      risk.trim() || '跌破关键均线、板块转弱或不及预期时卖出。',
+    )
   }
 
   async function saveJournal() {
@@ -374,6 +398,9 @@ export function ComprehensiveTraining() {
   const exposureRate = detail?.equity ? Number(detail.market_value) / Number(detail.equity) : 0
   const selectedNotional = selected ? Number(selected.close) * quantity : 0
   const orderCashUsage = detail?.equity ? selectedNotional / Number(detail.equity) : 0
+  const accountPnl = detail ? Number(detail.equity) - Number(detail.session.initial_cash) : 0
+  const accountPnlClass = accountPnl >= 0 ? 'rise-text' : 'fall-text'
+  const selectedPositionPnlClass = Number(selectedPosition?.floating_pnl ?? 0) >= 0 ? 'rise-text' : 'fall-text'
 
   return (
     <div>
@@ -465,6 +492,19 @@ export function ComprehensiveTraining() {
                 </div>
                 <span>{progressIndex + 1} / {sortedTrainingDates.length || 1}</span>
               </div>
+            </section>
+
+            <section className="training-board selected-stock-chart comprehensive-kline-workbench">
+              <div className="section-title">
+                <div>
+                  <span>日K线</span>
+                  <strong>{selected ? `${selected.security_name} ${selected.security_code}` : '未选择'}</strong>
+                </div>
+                <span className="tag">红涨绿跌 · MA5 / MA10 / MA20</span>
+              </div>
+              {chartLoading
+                ? <LoadingSpinner text="加载K线..." />
+                : <CandlestickChart bars={selectedBars} hasSelection={Boolean(selected)} />}
             </section>
 
             <section className="training-board comprehensive-card">
@@ -617,7 +657,7 @@ export function ComprehensiveTraining() {
             </section>
           </main>
 
-          <aside className="comprehensive-side">
+          <aside className="comprehensive-side comprehensive-action-side">
             <section className="training-board">
               <div className="section-title">
                 <div>
@@ -627,6 +667,20 @@ export function ComprehensiveTraining() {
               </div>
               {selected ? (
                 <div className="comprehensive-order">
+                  <div className="training-return-summary comprehensive-return-summary">
+                    <div>
+                      <span>实时总收益</span>
+                      <strong className={accountPnlClass}>{money(accountPnl)}</strong>
+                    </div>
+                    <div>
+                      <span>收益率</span>
+                      <strong className={accountPnlClass}>{percent(detail.total_return)}</strong>
+                    </div>
+                  </div>
+                  <div className="quick-order-row comprehensive-quick-order">
+                    <button type="button" onClick={() => void quickPlace('buy')} disabled={detail.session.status !== 'active'}>全部买入</button>
+                    <button type="button" onClick={() => void quickPlace('sell')} disabled={detail.session.status !== 'active' || !selectedPosition}>全部卖出</button>
+                  </div>
                   <div>
                     <span>可见收盘价</span>
                     <strong>{money(selected.close)}</strong>
@@ -639,6 +693,12 @@ export function ComprehensiveTraining() {
                     <span>本次占权益</span>
                     <strong>{percent(orderCashUsage)}</strong>
                   </div>
+                  {selectedPosition && (
+                    <div>
+                      <span>持仓盈亏</span>
+                      <strong className={selectedPositionPnlClass}>{money(selectedPosition.floating_pnl)} / {percent(selectedPosition.return_rate)}</strong>
+                    </div>
+                  )}
                   <label>数量<input type="number" value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} /></label>
                   <div className="risk-sizing">
                     <label>风险比例<input type="number" value={riskPercent} min="0.1" max="10" step="0.1" onChange={(event) => setRiskPercent(Number(event.target.value))} /></label>
@@ -656,7 +716,7 @@ export function ComprehensiveTraining() {
               ) : <p className="muted-copy">请选择股票</p>}
             </section>
 
-            <section className="training-board selected-stock-chart">
+            <section className="training-board selected-stock-chart comprehensive-side-kline-legacy">
               <div className="section-title">
                 <div>
                   <span>日K线</span>
@@ -677,10 +737,11 @@ export function ComprehensiveTraining() {
               </div>
               <div className="position-list">
                 {detail.positions.map((item) => (
-                  <div key={item.security_code}>
+                  <button type="button" key={item.security_code} onClick={() => void searchStocks(item.security_code)}>
                     <strong>{item.security_name} {item.security_code}</strong>
                     <span>{item.quantity} 股 · 成本 {money(item.avg_cost)} · 盈亏 {money(item.floating_pnl)}</span>
-                  </div>
+                    <small className={Number(item.floating_pnl) >= 0 ? 'rise-text' : 'fall-text'}>{percent(item.return_rate)}</small>
+                  </button>
                 ))}
                 {detail.positions.length === 0 && <p className="muted-copy">暂无持仓</p>}
               </div>
@@ -942,6 +1003,11 @@ function calcSuggestedQuantity(
   const riskCash = accountEquity * (riskPercent / 100)
   const rawQuantity = Math.floor(riskCash / (currentPrice - stop))
   return Math.max(0, Math.floor(rawQuantity / 100) * 100)
+}
+
+function lotQuantity(value: number) {
+  if (!Number.isFinite(value) || value <= 0) return 0
+  return Math.floor(value / 100) * 100
 }
 
 function buildChecklist(input: {
