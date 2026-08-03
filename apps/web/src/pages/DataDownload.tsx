@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import {
   cancelDataDownloadTask,
   createDataDownloadTask,
@@ -115,7 +115,7 @@ function taskCanRetry(task: DataDownloadTask, detail: DataDownloadTaskDetail | n
 
 export function DataDownload() {
   const [name, setName] = useState('最近一年真实数据下载')
-  const [providerName, setProviderName] = useState('akshare')
+  const [providerName, setProviderName] = useState('tushare')
   const [dataKind, setDataKind] = useState<DownloadDataKind>('all')
   const [period, setPeriod] = useState('daily')
   const [recentYear, setRecentYear] = useState(true)
@@ -305,6 +305,7 @@ export function DataDownload() {
             <label>
               数据源
               <select value={providerName} onChange={(event) => setProviderName(event.target.value)}>
+                <option value="tushare">tushare</option>
                 <option value="akshare">akshare</option>
               </select>
             </label>
@@ -618,3 +619,4 @@ export function DataDownload() {
     </section>
   )
 }
+

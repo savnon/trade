@@ -1,4 +1,4 @@
-"""M6: training workbench
+﻿"""M6: training workbench
 
 Revision ID: 20260725_01
 Revises: 20260721_03
@@ -41,8 +41,8 @@ def upgrade() -> None:
         sa.Column("avg_cost", sa.Numeric(18, 4), nullable=False, server_default="0"),
         sa.Column("realized_pnl", sa.Numeric(18, 4), nullable=False, server_default="0"),
         sa.Column("current_bar_index", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("review_notes", sa.Text(), nullable=False, server_default=""),
-        sa.Column("tags_json", sa.Text(), nullable=False, server_default="[]"),
+        sa.Column("review_notes", sa.Text(), nullable=False),
+        sa.Column("tags_json", sa.Text(), nullable=False),
         sa.Column("discipline_score", sa.Integer(), nullable=True),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
@@ -79,8 +79,8 @@ def upgrade() -> None:
         ),
         sa.Column("bar_index", sa.Integer(), nullable=False),
         sa.Column("submitted_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("reason", sa.Text(), nullable=False, server_default=""),
-        sa.Column("rejection_reason", sa.Text(), nullable=False, server_default=""),
+        sa.Column("reason", sa.Text(), nullable=False),
+        sa.Column("rejection_reason", sa.Text(), nullable=False),
     )
     op.create_index("ix_paper_orders_session_id", "paper_orders", ["session_id"])
 
@@ -110,7 +110,7 @@ def upgrade() -> None:
         sa.Column("bar_index", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("entry_type", sa.String(24), nullable=False, server_default="review"),
         sa.Column("content", sa.Text(), nullable=False),
-        sa.Column("tags_json", sa.Text(), nullable=False, server_default="[]"),
+        sa.Column("tags_json", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index(
@@ -130,3 +130,4 @@ def downgrade() -> None:
     op.execute("DROP TYPE IF EXISTS paperorderside")
     op.execute("DROP TYPE IF EXISTS paperordertype")
     op.execute("DROP TYPE IF EXISTS paperorderstatus")
+

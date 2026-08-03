@@ -44,18 +44,18 @@ class MarketEmotion(StrEnum):
 
 
 class SectorTier(StrEnum):
-    MAJOR = "major"           # 主线
-    STRONG_BRANCH = "strong_branch"   # 强支线
-    INTRADAY_PULSE = "intraday_pulse"  # 日内脉冲
-    NOISE = "noise"           # 跟风噪音
+    MAJOR = "major"  # 涓荤嚎
+    STRONG_BRANCH = "strong_branch"  # 寮烘敮绾?
+    INTRADAY_PULSE = "intraday_pulse"  # 鏃ュ唴鑴夊啿
+    NOISE = "noise"  # 璺熼鍣煶
 
 
 class LimitEventType(StrEnum):
-    FIRST_BOARD = "first_board"       # 首板
-    SECOND_BOARD = "second_board"     # 二板
-    NTH_BOARD = "nth_board"           # N板
-    BROKEN_BOARD = "broken_board"     # 炸板
-    LIMIT_UP = "limit_up"             # 涨停（未区分板数）
+    FIRST_BOARD = "first_board"  # 棣栨澘
+    SECOND_BOARD = "second_board"  # 浜屾澘
+    NTH_BOARD = "nth_board"  # N鏉?
+    BROKEN_BOARD = "broken_board"  # 鐐告澘
+    LIMIT_UP = "limit_up"  # 娑ㄥ仠锛堟湭鍖哄垎鏉挎暟锛?
 
 
 class CandidateStatus(StrEnum):
@@ -154,9 +154,7 @@ class TradingCalendar(Base):
     __tablename__ = "trading_calendar"
 
     trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
-    exchange: Mapped[Exchange] = mapped_column(
-        Enum(Exchange, native_enum=False), primary_key=True
-    )
+    exchange: Mapped[Exchange] = mapped_column(Enum(Exchange, native_enum=False), primary_key=True)
     is_open: Mapped[bool] = mapped_column(Boolean)
     rule_version: Mapped[str] = mapped_column(String(32))
     source: Mapped[str] = mapped_column(String(64))
@@ -200,12 +198,12 @@ class MarketSnapshot(Base):
 
 
 # ========================================================================
-# M2: 短线研究对象 — LimitEvent / Sector / SectorSnapshot
+# M2: 鐭嚎鐮旂┒瀵硅薄 鈥?LimitEvent / Sector / SectorSnapshot
 # ========================================================================
 
 
 class LimitEvent(Base):
-    """涨停/跌停/炸板事件。"""
+    """Domain model."""
 
     __tablename__ = "limit_events"
     __table_args__ = (
@@ -216,9 +214,7 @@ class LimitEvent(Base):
     security_code: Mapped[str] = mapped_column(String(6), index=True)
     security_name: Mapped[str] = mapped_column(String(64))
     trade_date: Mapped[date] = mapped_column(Date)
-    event_type: Mapped[LimitEventType] = mapped_column(
-        Enum(LimitEventType, native_enum=False)
-    )
+    event_type: Mapped[LimitEventType] = mapped_column(Enum(LimitEventType, native_enum=False))
     board_count: Mapped[int] = mapped_column(Integer, default=0)
     first_touch_time: Mapped[str | None] = mapped_column(String(8), nullable=True)
     last_seal_time: Mapped[str | None] = mapped_column(String(8), nullable=True)
@@ -232,7 +228,7 @@ class LimitEvent(Base):
 
 
 class Sector(Base):
-    """板块定义。"""
+    """Domain model."""
 
     __tablename__ = "sectors"
 
@@ -247,7 +243,7 @@ class Sector(Base):
 
 
 class SectorSnapshot(Base):
-    """板块日内快照。"""
+    """Domain model."""
 
     __tablename__ = "sector_snapshots"
     __table_args__ = (
@@ -271,20 +267,18 @@ class SectorSnapshot(Base):
 
 
 # ========================================================================
-# M3: 策略与候选 — StrategyDefinition / Candidate / TradePlan / StrategyRun
+# M3: 绛栫暐涓庡€欓€?鈥?StrategyDefinition / Candidate / TradePlan / StrategyRun
 # ========================================================================
 
 
 class StrategyDefinition(Base):
-    """策略定义（版本化）。"""
+    """Domain model."""
 
     __tablename__ = "strategy_definitions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(64))
-    strategy_type: Mapped[StrategyType] = mapped_column(
-        Enum(StrategyType, native_enum=False)
-    )
+    strategy_type: Mapped[StrategyType] = mapped_column(Enum(StrategyType, native_enum=False))
     version: Mapped[str] = mapped_column(String(32))
     rules_json: Mapped[str] = mapped_column(Text)
     risk_vetos_json: Mapped[str] = mapped_column(Text, default="[]")
@@ -294,7 +288,7 @@ class StrategyDefinition(Base):
 
 
 class FactorDefinition(Base):
-    """Versioned quant factor definition."""
+    """Domain model."""
 
     __tablename__ = "factor_definitions"
 
@@ -311,7 +305,7 @@ class FactorDefinition(Base):
 
 
 class FactorValue(Base):
-    """Daily factor value for one security."""
+    """Domain model."""
 
     __tablename__ = "factor_values"
     __table_args__ = (
@@ -336,7 +330,7 @@ class FactorValue(Base):
 
 
 class QuantStrategy(Base):
-    """User configurable quant strategy."""
+    """Domain model."""
 
     __tablename__ = "quant_strategies"
 
@@ -351,7 +345,7 @@ class QuantStrategy(Base):
 
 
 class QuantBacktestRun(Base):
-    """Persisted backtest run and metrics."""
+    """Domain model."""
 
     __tablename__ = "quant_backtest_runs"
 
@@ -384,9 +378,7 @@ class QuantBacktestRun(Base):
 
 class QuantBacktestTrade(Base):
     __tablename__ = "quant_backtest_trades"
-    __table_args__ = (
-        Index("ix_quant_backtest_trades_run_date", "run_id", "trade_date"),
-    )
+    __table_args__ = (Index("ix_quant_backtest_trades_run_date", "run_id", "trade_date"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("quant_backtest_runs.id"), index=True)
@@ -425,21 +417,17 @@ class QuantBacktestEquityPoint(Base):
 
 
 class Candidate(Base):
-    """策略候选。"""
+    """Domain model."""
 
     __tablename__ = "candidates"
-    __table_args__ = (
-        Index("ix_candidates_date_strategy", "trade_date", "strategy_type"),
-    )
+    __table_args__ = (Index("ix_candidates_date_strategy", "trade_date", "strategy_type"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     strategy_run_id: Mapped[int] = mapped_column(ForeignKey("strategy_runs.id"), index=True)
     security_code: Mapped[str] = mapped_column(String(6), index=True)
     security_name: Mapped[str] = mapped_column(String(64))
     trade_date: Mapped[date] = mapped_column(Date)
-    strategy_type: Mapped[StrategyType] = mapped_column(
-        Enum(StrategyType, native_enum=False)
-    )
+    strategy_type: Mapped[StrategyType] = mapped_column(Enum(StrategyType, native_enum=False))
     status: Mapped[CandidateStatus] = mapped_column(
         Enum(CandidateStatus, native_enum=False), default=CandidateStatus.ACTIVE
     )
@@ -454,7 +442,7 @@ class Candidate(Base):
 
 
 class TradePlan(Base):
-    """次日观察计划。"""
+    """Domain model."""
 
     __tablename__ = "trade_plans"
 
@@ -468,14 +456,12 @@ class TradePlan(Base):
 
 
 class StrategyRun(Base):
-    """策略运行记录。"""
+    """Domain model."""
 
     __tablename__ = "strategy_runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    strategy_type: Mapped[StrategyType] = mapped_column(
-        Enum(StrategyType, native_enum=False)
-    )
+    strategy_type: Mapped[StrategyType] = mapped_column(Enum(StrategyType, native_enum=False))
     trade_date: Mapped[date] = mapped_column(Date)
     status: Mapped[TaskStatus] = mapped_column(
         Enum(TaskStatus, native_enum=False), default=TaskStatus.PENDING
@@ -495,12 +481,12 @@ Candidate.strategy_run = relationship("StrategyRun", back_populates="candidates"
 
 
 # ========================================================================
-# 采集任务日志
+# 閲囬泦浠诲姟鏃ュ織
 # ========================================================================
 
 
 class IngestTaskLog(Base):
-    """采集任务日志（持久化）。"""
+    """Domain model."""
 
     __tablename__ = "ingest_task_logs"
 
@@ -519,31 +505,31 @@ class IngestTaskLog(Base):
 
 
 # ========================================================================
-# M4: 信息与证据 — Source / NewsEvent / Evidence / AIAnalysis
+# M4: 淇℃伅涓庤瘉鎹?鈥?Source / NewsEvent / Evidence / AIAnalysis
 # ========================================================================
 
 
 class SourceLevel(StrEnum):
-    OFFICIAL = "official"       # 交易所/公司公告
-    AUTHORIZED = "authorized"   # 授权新闻源
-    RESEARCH = "research"       # 研报
-    AGGREGATOR = "aggregator"   # 聚合转载
+    OFFICIAL = "official"  # 浜ゆ槗鎵€/鍏徃鍏憡
+    AUTHORIZED = "authorized"  # 鎺堟潈鏂伴椈婧?
+    RESEARCH = "research"  # 鐮旀姤
+    AGGREGATOR = "aggregator"  # 鑱氬悎杞浇
 
 
 class NewsEventType(StrEnum):
-    POLICY = "policy"           # 政策
-    ORDER = "order"             # 订单
-    EARNINGS = "earnings"       # 业绩
-    MA = "ma"                    # 并购
-    BUYBACK = "buyback"         # 回购
-    REDUCTION = "reduction"     # 减持
-    REGULATION = "regulation"   # 监管
-    CLARIFICATION = "clarification"  # 澄清
+    POLICY = "policy"  # 鏀跨瓥
+    ORDER = "order"  # 璁㈠崟
+    EARNINGS = "earnings"  # 涓氱哗
+    MA = "ma"  # 骞惰喘
+    BUYBACK = "buyback"  # 鍥炶喘
+    REDUCTION = "reduction"  # 鍑忔寔
+    REGULATION = "regulation"  # 鐩戠
+    CLARIFICATION = "clarification"  # 婢勬竻
     OTHER = "other"
 
 
 class Source(Base):
-    """信息来源。"""
+    """Domain model."""
 
     __tablename__ = "sources"
 
@@ -558,7 +544,7 @@ class Source(Base):
 
 
 class NewsEvent(Base):
-    """公告/新闻/研报事件。"""
+    """Domain model."""
 
     __tablename__ = "news_events"
     __table_args__ = (
@@ -568,7 +554,7 @@ class NewsEvent(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(512))
-    url: Mapped[str] = mapped_column(String(1024), index=True)
+    url: Mapped[str] = mapped_column(String(512), index=True)
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     scraped_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     source_name: Mapped[str] = mapped_column(String(128), index=True)
@@ -581,23 +567,19 @@ class NewsEvent(Base):
     summary: Mapped[str] = mapped_column(Text, default="")
     related_codes_json: Mapped[str] = mapped_column(Text, default="[]")
     is_duplicate: Mapped[bool] = mapped_column(Boolean, default=False)
-    duplicate_of_id: Mapped[int | None] = mapped_column(
-        ForeignKey("news_events.id"), nullable=True
-    )
+    duplicate_of_id: Mapped[int | None] = mapped_column(ForeignKey("news_events.id"), nullable=True)
     entities_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Evidence(Base):
-    """证据 — 关联候选的事实引用。"""
+    """Domain model."""
 
     __tablename__ = "evidence"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
-    news_event_id: Mapped[int | None] = mapped_column(
-        ForeignKey("news_events.id"), nullable=True
-    )
+    news_event_id: Mapped[int | None] = mapped_column(ForeignKey("news_events.id"), nullable=True)
     stance: Mapped[str] = mapped_column(String(16))  # support / counter / unknown
     fact: Mapped[str] = mapped_column(Text)
     source_name: Mapped[str] = mapped_column(String(128))
@@ -609,7 +591,7 @@ class Evidence(Base):
 
 
 class AIAnalysis(Base):
-    """AI 研究输出 — 固定结构。"""
+    """Domain model."""
 
     __tablename__ = "ai_analyses"
 
@@ -628,7 +610,7 @@ class AIAnalysis(Base):
 
 
 class AIModelConfig(Base):
-    """Persistent AI model connection settings."""
+    """Domain model."""
 
     __tablename__ = "ai_model_configs"
 
@@ -646,7 +628,7 @@ class AIModelConfig(Base):
 
 
 class DatabaseSourceConfig(Base):
-    """Persistent external database source settings."""
+    """Domain model."""
 
     __tablename__ = "database_source_configs"
 
@@ -665,17 +647,15 @@ class DatabaseSourceConfig(Base):
 
 
 # ========================================================================
-# M5: 回写与统计 — Outcome
+# M5: 鍥炲啓涓庣粺璁?鈥?Outcome
 # ========================================================================
 
 
 class Outcome(Base):
-    """候选 T+1/T+3/T+5 表现回写。"""
+    """Domain model."""
 
     __tablename__ = "outcomes"
-    __table_args__ = (
-        Index("ix_outcomes_candidate_check", "candidate_id", "t_label", unique=True),
-    )
+    __table_args__ = (Index("ix_outcomes_candidate_check", "candidate_id", "t_label", unique=True),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
@@ -689,17 +669,15 @@ class Outcome(Base):
 
 
 # ========================================================================
-# M6: 训练闭环 - 回放 / 模拟交易 / 复盘
+# M6: 璁粌闂幆 - 鍥炴斁 / 妯℃嫙浜ゆ槗 / 澶嶇洏
 # ========================================================================
 
 
 class TrainingSession(Base):
-    """历史行情回放训练会话。"""
+    """Domain model."""
 
     __tablename__ = "training_sessions"
-    __table_args__ = (
-        Index("ix_training_sessions_code_date", "security_code", "trade_date"),
-    )
+    __table_args__ = (Index("ix_training_sessions_code_date", "security_code", "trade_date"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     source_candidate_id: Mapped[int | None] = mapped_column(
@@ -732,7 +710,7 @@ class TrainingSession(Base):
 
 
 class ComprehensiveTrainingSession(Base):
-    """Market-wide short-term replay session."""
+    """Domain model."""
 
     __tablename__ = "comprehensive_training_sessions"
 
@@ -762,9 +740,7 @@ class ComprehensiveTrainingSession(Base):
 
 class ComprehensiveTrainingOrder(Base):
     __tablename__ = "comprehensive_training_orders"
-    __table_args__ = (
-        Index("ix_comprehensive_orders_session_date", "session_id", "trade_date"),
-    )
+    __table_args__ = (Index("ix_comprehensive_orders_session_date", "session_id", "trade_date"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     session_id: Mapped[int] = mapped_column(
@@ -803,7 +779,7 @@ class ComprehensiveTrainingJournalEntry(Base):
 
 
 class DataDownloadTask(Base):
-    """数据下载任务，支持区间、增量、断点和状态监控。"""
+    """Domain model."""
 
     __tablename__ = "data_download_tasks"
 
@@ -854,7 +830,7 @@ class DataDownloadTaskLog(Base):
 
 
 class PaperOrder(Base):
-    """训练会话中的模拟订单。"""
+    """Domain model."""
 
     __tablename__ = "paper_orders"
 
@@ -879,7 +855,7 @@ class PaperOrder(Base):
 
 
 class PaperFill(Base):
-    """训练会话中的模拟成交。"""
+    """Domain model."""
 
     __tablename__ = "paper_fills"
 
@@ -898,7 +874,7 @@ class PaperFill(Base):
 
 
 class TrainingJournalEntry(Base):
-    """训练计划、情绪、错误与复盘记录。"""
+    """Domain model."""
 
     __tablename__ = "training_journal_entries"
 

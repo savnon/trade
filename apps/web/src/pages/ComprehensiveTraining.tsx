@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   addComprehensiveTrainingJournal,
@@ -342,7 +342,7 @@ export function ComprehensiveTraining() {
     try {
       await createDataDownloadTask({
         name: '综合训练最近一年全A数据',
-        provider_name: 'akshare',
+        provider_name: 'tushare',
         data_kind: 'all',
         period: 'daily',
         recent_year: true,
@@ -1119,3 +1119,4 @@ function validateOrder(
 function readError(err: unknown) {
   return err instanceof Error ? err.message : String(err)
 }
+

@@ -1,4 +1,4 @@
-"""M7: data download tasks
+﻿"""M7: data download tasks
 
 Revision ID: 20260725_03
 Revises: 20260725_02
@@ -50,9 +50,9 @@ def upgrade() -> None:
         sa.Column("skipped_rows", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("failed_items", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("current_item", sa.String(64), nullable=True),
-        sa.Column("checkpoint_json", sa.Text(), nullable=False, server_default="{}"),
-        sa.Column("errors_json", sa.Text(), nullable=False, server_default="[]"),
-        sa.Column("options_json", sa.Text(), nullable=False, server_default="{}"),
+        sa.Column("checkpoint_json", sa.Text(), nullable=False),
+        sa.Column("errors_json", sa.Text(), nullable=False),
+        sa.Column("options_json", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
@@ -64,3 +64,4 @@ def downgrade() -> None:
     op.drop_table("data_download_tasks")
     op.execute("DROP TYPE IF EXISTS downloaddatakind")
     op.execute("DROP TYPE IF EXISTS downloadtaskstatus")
+

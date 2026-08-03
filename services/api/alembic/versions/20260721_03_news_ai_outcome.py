@@ -1,4 +1,4 @@
-"""M4-M5: 信息证据 + AI研究 + 表现回写
+﻿"""M4-M5: 淇℃伅璇佹嵁 + AI鐮旂┒ + 琛ㄧ幇鍥炲啓
 
 Revision ID: 20260721_03
 Revises: 20260721_02
@@ -59,11 +59,11 @@ def upgrade() -> None:
             nullable=False,
             server_default="other",
         ),
-        sa.Column("summary", sa.Text(), nullable=False, server_default=""),
-        sa.Column("related_codes_json", sa.Text(), nullable=False, server_default="[]"),
+        sa.Column("summary", sa.Text(), nullable=False),
+        sa.Column("related_codes_json", sa.Text(), nullable=False),
         sa.Column("is_duplicate", sa.Boolean(), nullable=False, server_default=sa.text("0")),
         sa.Column("duplicate_of_id", sa.Integer(), sa.ForeignKey("news_events.id"), nullable=True),
-        sa.Column("entities_json", sa.Text(), nullable=False, server_default="{}"),
+        sa.Column("entities_json", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index("ix_news_events_published", "news_events", ["published_at"])
@@ -96,10 +96,10 @@ def upgrade() -> None:
         sa.Column("candidate_id", sa.Integer(), sa.ForeignKey("candidates.id"), nullable=False),
         sa.Column("model_version", sa.String(64), nullable=False),
         sa.Column("prompt_version", sa.String(32), nullable=False),
-        sa.Column("evidence_ids_json", sa.Text(), nullable=False, server_default="[]"),
-        sa.Column("support_reasons", sa.Text(), nullable=False, server_default=""),
-        sa.Column("counter_risks", sa.Text(), nullable=False, server_default=""),
-        sa.Column("unknowns", sa.Text(), nullable=False, server_default=""),
+        sa.Column("evidence_ids_json", sa.Text(), nullable=False),
+        sa.Column("support_reasons", sa.Text(), nullable=False),
+        sa.Column("counter_risks", sa.Text(), nullable=False),
+        sa.Column("unknowns", sa.Text(), nullable=False),
         sa.Column("confidence", sa.Float(), nullable=False, server_default="0.0"),
         sa.Column("is_available", sa.Boolean(), nullable=False, server_default=sa.text("1")),
         sa.Column("fallback_reason", sa.Text(), nullable=True),
@@ -133,3 +133,4 @@ def downgrade() -> None:
     op.drop_table("sources")
     op.execute("DROP TYPE IF EXISTS sourcelevel")
     op.execute("DROP TYPE IF EXISTS newseventtype")
+

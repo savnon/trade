@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 from dataclasses import dataclass
@@ -19,6 +19,7 @@ from trade_workbench.domain.models import (
 from trade_workbench.ingest.service import IngestService
 from trade_workbench.providers.akshare import AkShareProvider
 from trade_workbench.providers.base import Provider
+from trade_workbench.providers.tushare import TushareProvider
 
 _UTC = UTC
 
@@ -41,16 +42,18 @@ class ProviderFactory:
     """Provider factory with real-source extension points.
 
     The reference projects use AkShare/efinance/Tushare/TDX with local caching and fallback.
-    This project keeps the same Provider abstraction; akshare is the active real-data source,
-    while efinance/tushare/tdx names are reserved for future concrete Provider classes.
+    This project keeps one Provider abstraction; akshare and tushare are active sources,
+    while efinance/tdx names are reserved for future concrete Provider classes.
     """
 
     def create(self, name: str) -> Provider:
         normalized = name.lower().strip()
         if normalized in {"akshare", "ak"}:
             return AkShareProvider()
+        if normalized in {"tushare", "ts"}:
+            return TushareProvider()
         raise DataDownloadError(
-            f"Data provider {name} is not configured; available provider: akshare."
+            f"Data provider {name} is not configured; available providers: akshare, tushare."
         )
 
 
@@ -285,8 +288,7 @@ class DataDownloadService:
         codes = self._task_codes(task)
         if not codes:
             codes = [
-                item.code
-                for item in self.session.scalars(select(Security).order_by(Security.code))
+                item.code for item in self.session.scalars(select(Security).order_by(Security.code))
             ]
         if not codes:
             report = IngestService(self.session).ingest_securities(provider)
@@ -298,8 +300,7 @@ class DataDownloadService:
                 report.errors,
             )
             codes = [
-                item.code
-                for item in self.session.scalars(select(Security).order_by(Security.code))
+                item.code for item in self.session.scalars(select(Security).order_by(Security.code))
             ]
         else:
             missing = [
@@ -508,9 +509,7 @@ class DataDownloadService:
 
     def _task_codes(self, task: DataDownloadTask) -> list[str]:
         return [
-            str(code)
-            for code in self._json_dict(task.options_json).get("codes", [])
-            if str(code)
+            str(code) for code in self._json_dict(task.options_json).get("codes", []) if str(code)
         ]
 
     def _retry_codes(self, task: DataDownloadTask, checkpoint: dict) -> list[str]:
@@ -550,3 +549,4 @@ class DataDownloadService:
         except json.JSONDecodeError:
             return []
         return [str(item) for item in parsed] if isinstance(parsed, list) else []
+

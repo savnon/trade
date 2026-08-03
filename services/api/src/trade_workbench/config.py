@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     environment: str = "development"
     database_url: str = f"sqlite:///{DEFAULT_DATABASE_PATH.as_posix()}"
+    tushare_token: str = ""
 
 
 @lru_cache
